@@ -991,6 +991,105 @@ ok(!array_filter(MF\Validator::pendingLinks(array_values($idx), NOW + 86400 * 3)
 ok(MF\Markdown::postSlugFromHref('/posts/abc-1/') === 'abc-1' && MF\Markdown::postSlugFromHref('https://www.test.example/posts/abc/', 'test.example') === 'abc'
     && MF\Markdown::postSlugFromHref('/posts/abc/extra/') === null && MF\Markdown::postSlugFromHref('mailto:/posts/abc/') === null, 'リンク先の slug の判定');
 
+group('URL は site.yml の domain から常に https で組み立てる');
+$s = makeSite('httpsurl', ['domain' => 'http://test.example/']);
+ok($s->baseUrl() === 'https://test.example', 'domain に http:// が書いてあっても https:// にする');
+writePost($s, 'url-post', ['title' => 'URL を確かめる記事']);
+(new PostRepository($s, NOW))->rebuild();
+$app = new App($s, NOW);
+$html = get($app, '/posts/url-post/')->body;
+ok(has($html, '<link rel="canonical" href="https://test.example/posts/url-post/">') && has($html, 'content="https://test.example/posts/url-post/"'), 'canonical と og:url は https://<domain>');
+ok(has($html, '"mainEntityOfPage":"https://test.example/posts/url-post/"') || has($html, 'https:\/\/test.example\/posts\/url-post\/'), 'JSON-LD の URL も https://<domain>');
+ok(has(get($app, '/sitemap.xml')->body, '<loc>https://test.example/posts/url-post/</loc>') && has(get($app, '/feed.xml')->body, '<link>https://test.example/posts/url-post/</link>'), 'sitemap と RSS も https://<domain>');
+
+group('domain 以外のホスト・初期ドメイン経由のアクセスは https://<domain> へ 301（本番のみ）');
+$prod = new App($s, NOW, false);
+$redir = static fn(App $a, string $host, string $uri, string $script = '/index.php') => $a->canonicalRedirect(['HTTP_HOST' => $host, 'REQUEST_URI' => $uri, 'SCRIPT_NAME' => $script]);
+ok($redir($prod, 'test.example', '/posts/url-post/') === null, '正しいドメインなら転送しない');
+$r = $redir($prod, 'acct.sakura.ne.jp', '/media-factory/sites/httpsurl/public/posts/url-post/?a=1', '/media-factory/sites/httpsurl/public/index.php');
+ok($r !== null && $r->status === 301 && $r->headers['Location'] === 'https://test.example/posts/url-post/?a=1', '初期ドメイン経由のパスは、前の部分を取り除いて同じパスへ 301（クエリも残す）');
+$r = $redir($prod, 'acct.sakura.ne.jp', '/media-factory/sites/httpsurl/public/', '/media-factory/sites/httpsurl/public/index.php');
+ok($r !== null && $r->headers['Location'] === 'https://test.example/', '初期ドメイン経由のトップはトップへ');
+$r = $redir($prod, 'www.test.example:443', '/tag/abc/');
+ok($r !== null && $r->status === 301 && $r->headers['Location'] === 'https://test.example/tag/abc/', 'www 付きなど別のホスト名も 301');
+ok($redir($prod, 'TEST.EXAMPLE', '/') === null, 'ホスト名の大文字・小文字は区別しない');
+ok($redir(new App($s, NOW, true), 'localhost:8080', '/posts/url-post/') === null, '開発モードでは転送しない');
+ok($redir(new App(makeSite('nodomain', ['domain' => '']), NOW, false), 'acct.sakura.ne.jp', '/') === null, 'domain が未設定なら転送しない');
+
+group('smoke-test（本番の確認。通信は代役のサーバー）');
+$s = makeSite('smoke', ['tools' => [['slug' => 'calc', 'name' => '計算ツール', 'spec' => 'テスト']]]);
+file_put_contents($s->toolsDir() . '/calc.php', "<p>計算ツール</p>\n");
+writePost($s, 'smoke-live', ['title' => '公開中の記事その一', 'tags' => ['金'], 'published_at' => date('c', NOW - 86400 * 3)]);
+writePost($s, 'smoke-future', ['title' => '来週に公開する予定の別テーマ', 'published_at' => date('c', NOW + 86400 * 3)]);
+writePost($s, 'sample-smoke', ['title' => '下書きのサンプル記事', 'status' => 'draft', 'published_at' => null]);
+(new PostRepository($s, NOW))->rebuild();
+$prod = new App($s, NOW, false);
+/** 本番の Apache ＋ さくらのプロキシの代わり。$bug で壊れた状態を再現する */
+$server = static function (string $bug = '') use ($prod): Closure {
+    return static function (string $url) use ($prod, $bug): array {
+        $u = parse_url($url);
+        $path = ($u['path'] ?? '/') . (isset($u['query']) ? '?' . $u['query'] : '');
+        $res = static fn(int $st, string $body = '', ?string $loc = null): array => ['status' => $st, 'location' => $loc, 'body' => $body, 'error' => null];
+        if (($u['host'] ?? '') === 'test.example') {
+            if ($u['scheme'] === 'http') {
+                return $bug === 'loop' ? $res(301, '', $url) : $res(301, '', 'https://test.example' . $path);
+            }
+            if (($u['path'] ?? '') === '/.htaccess') {
+                return $res(403, 'Forbidden');
+            }
+            parse_str($u['query'] ?? '', $q);
+            $r = $prod->handle('GET', $path, $q);
+            if ($bug === 'ads' && ($u['path'] ?? '') === '/') {
+                $r->body .= '<ins class="adsbygoogle"></ins>';
+            }
+            if ($bug === 'future' && ($u['path'] ?? '') === '/posts/smoke-future/') {
+                return $res(200, '予約中の記事');
+            }
+            return $res($r->status, $r->body, $r->headers['Location'] ?? null);
+        }
+        if (($u['host'] ?? '') === 'acct.sakura.ne.jp') {
+            $prefix = '/media-factory/sites/smoke/public';
+            if (str_starts_with($u['path'] ?? '', $prefix . '/')) {
+                $r = $prod->canonicalRedirect(['HTTP_HOST' => 'acct.sakura.ne.jp', 'REQUEST_URI' => $path, 'SCRIPT_NAME' => $prefix . '/index.php']);
+                return $r === null ? $res(200, 'not redirected') : $res($r->status, '', $r->headers['Location']);
+            }
+            if ($bug === 'leak' && str_ends_with($u['path'] ?? '', '/site.yml')) {
+                return $res(200, "slug: smoke\npreview_token: secret\n");
+            }
+            return $res(403, '<h1>403 Forbidden</h1>');
+        }
+        return ['status' => 0, 'location' => null, 'body' => '', 'error' => 'unknown host'];
+    };
+};
+$smoke = static fn(Closure $fetch, ?string $initial = 'https://acct.sakura.ne.jp/media-factory') => (new MF\SmokeTest($s, $fetch, $initial, NOW))->run();
+$ng = static fn(array $rows): array => array_values(array_map(static fn($r) => $r['item'] . ' ' . $r['url'], array_filter($rows, static fn($r) => $r['ok'] === false)));
+$rows = $smoke($server());
+ok(MF\SmokeTest::failed($rows) === 0, '正しく設定された本番なら、失敗 0 件' . ($ng($rows) ? "\n    " . implode("\n    ", $ng($rows)) : ''));
+$items = implode("\n", array_map(static fn($r) => $r['item'] . ' ' . $r['url'], $rows));
+foreach (['トップ が 200', '記事 が 200 https://test.example/posts/smoke-live/', 'カテゴリ が 200', 'タグ が 200', '検索 が 200', 'ツール が 200 https://test.example/tools/calc/',
+    'sitemap.xml が 200', 'robots.txt が 200', 'http → https の 301 が1回だけ', '初期ドメイン経由 → 本来のドメインへ 301 https://acct.sakura.ne.jp/media-factory/sites/smoke/public/posts/smoke-live/',
+    '中身が見えない（403 か 404） https://acct.sakura.ne.jp/media-factory/core/bootstrap.php', '中身が見えない（403 か 404） https://acct.sakura.ne.jp/media-factory/vendor/autoload.php',
+    '中身が見えない（403 か 404） https://acct.sakura.ne.jp/media-factory/sites/smoke/site.yml', '中身が見えない（403 か 404） https://acct.sakura.ne.jp/media-factory/sites/smoke/state/live.json',
+    '中身が見えない（403 か 404） https://acct.sakura.ne.jp/media-factory/sites/smoke/cache/index.json', '存在しない記事が 404', '予約中の記事が 404 https://test.example/posts/smoke-future/',
+    'サンプル記事が 404 https://test.example/posts/sample-smoke/', '広告 none：トップに adsbygoogle が無い'] as $want) {
+    if (!has($items, $want)) {
+        ok(false, "smoke-test の確認項目：{$want}");
+    }
+}
+ok(true, 'smoke-test は 200・301・403/404・404・広告の各項目を確かめる');
+$rows = $smoke($server('loop'));
+ok(MF\SmokeTest::failed($rows) >= 1 && has(implode("\n", $ng($rows)), 'http → https の 301'), 'http → https が自分自身へ転送（ループ）していたら失敗');
+$rows = $smoke($server('leak'));
+ok(has(implode("\n", $ng($rows)), 'sites/smoke/site.yml'), 'site.yml の中身が返ってきたら失敗');
+$rows = $smoke($server('ads'));
+ok(has(implode("\n", $ng($rows)), '広告 none：トップ'), '広告 none なのに adsbygoogle があれば失敗');
+$rows = $smoke($server('future'));
+ok(has(implode("\n", $ng($rows)), 'smoke-future'), '予約中の記事が表示されていたら失敗');
+$rows = $smoke($server(), null);
+ok(MF\SmokeTest::failed($rows) === 0 && has(implode('', array_map(static fn($r) => $r['ok'] === null ? $r['item'] : '', $rows)), '初期ドメイン経由'), 'INITIAL_URL が未設定なら、初期ドメインの確認は「確かめていない」として飛ばす');
+$rows = $smoke(static fn(string $url): array => ['status' => 0, 'location' => null, 'body' => '', 'error' => 'Could not resolve host']);
+ok(MF\SmokeTest::failed($rows) >= 10, 'サーバーに接続できなければ、すべて失敗');
+
 group('deploy.bat の中身（deploy/deploy.php。WinSCP は代役のスクリプト）');
 $dpSlug = 'zz-test-deploy-' . getmypid();
 $dpDir = MF_ROOT . '/sites/' . $dpSlug;
@@ -1002,7 +1101,7 @@ register_shutdown_function(static function () use ($dpDir, $stamp, $stampBackup,
     @unlink($snap);
     $stampBackup === null ? @unlink($stamp) : file_put_contents($stamp, $stampBackup);
 });
-rename(makeSite('deploy-src', ['slug' => $dpSlug])->dir, $dpDir);
+rename(makeSite('deploy-src', ['slug' => $dpSlug, 'domain' => '127.0.0.1:9'])->dir, $dpDir); // smoke-test がすぐ接続失敗するように
 $s = new Site($dpDir);
 writePost($s, 'deploy-ok', ['title' => 'デプロイできる記事']);
 file_put_contents($GLOBALS['tmpRoot'] . '/empty-stdin.txt', ''); // y の入力待ちで止まらないように
@@ -1038,7 +1137,9 @@ ok(in_array('test-session', $calls[0], true) && in_array('/home/acct/www/media-f
 [$code, $out, $calls] = $deploy('-yes', 1);
 ok($code === 1 && count($calls) === 1 && !is_file($snap), 'WinSCP が失敗したら、控えを更新しない');
 [$code, $out, $calls] = $deploy('-yes');
-ok($code === 0 && count($calls) === 1 && in_array('-criteria=time', $calls[0], true) && !in_array('-preview', $calls[0], true), '本番：WinSCP を同期モードで呼ぶ');
+ok(count($calls) === 1 && in_array('-criteria=time', $calls[0], true) && !in_array('-preview', $calls[0], true), '本番：WinSCP を同期モードで呼ぶ');
+ok($code === 2 && has($out, '5. 本番の確認（smoke-test）') && has($out, '【警告】アップロードは終わりましたが、本番の確認（smoke-test）で失敗があります'),
+    'mark-deployed の後に smoke-test を実行し、失敗したら大きく警告して終了コード 2');
 ok(is_file($snap) && is_file($stamp) && strtotime(trim((string)file_get_contents($stamp))) >= time() - 60, '成功したら mark-deployed（控えと deploy/last-deploy.txt を更新）');
 [$code, $out, $calls] = $deploy('', 0);
 ok($code === 1 && $calls === [] && has($out, '中止しました'), '-yes が無いときは y の入力が無ければ同期しない');

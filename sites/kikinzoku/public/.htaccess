@@ -1,5 +1,9 @@
-# ドキュメントルート（Apache 2.4）
-# 親ディレクトリの "Require all denied" をここで上書きして公開する
+# ドキュメントルート（Apache 2.4。さくらのレンタルサーバを想定）
+# .htaccess は git で管理する。さくらのコントロールパネルの .htaccess を書き換える機能（常時SSL化など）は使わない。
+
+# ---- アクセスの許可 ----
+# 親ディレクトリ（media-factory/ 直下、sites/）の "Require all denied" が継承されるので、ここで明示的に許可する。
+# core/、vendor/、tools/、sites/<slug>/（public 以外）、cache/、state/ は、それぞれの .htaccess で拒否したまま。
 Require all granted
 
 Options -Indexes
@@ -7,13 +11,22 @@ DirectoryIndex index.php
 
 <IfModule mod_rewrite.c>
   RewriteEngine On
-  # https に統一（301）。さくらのレンタルサーバのマニュアル（.htaccess で SSL のページへ誘導）と同じ書き方。
-  # 無料 SSL の証明書が有効になってからアップロードすること（手順書 1-3）。X_SAKURA_FORWARDED_FOR は使わない（さくらが非推奨）
-  RewriteCond %{HTTPS} off
+
+  # ---- http → https（301）----
+  # さくらは前段のプロキシで SSL を終端するため、https でアクセスされても %{HTTPS} は off になる。
+  # プロキシ経由（https）のときだけ付く X-Sakura-Forwarded-For ヘッダーで判定し、リダイレクトのループを防ぐ。
+  # （さくら以外で HTTPS がサーバー自身で有効な場合は %{HTTPS}=on なので転送しない）
+  RewriteCond %{HTTP:X-Sakura-Forwarded-For} ^$
+  RewriteCond %{HTTPS} !=on
   RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
 
-  # ドットファイルは見せない
-  RewriteRule (^|/)\. - [F]
+  # ドットファイルは見せない（.well-known/ は SSL 証明書の発行・更新に使うので除く）
+  RewriteRule (^|/)\.(?!well-known/) - [F]
+
+  # 初期ドメイン経由（/media-factory/sites/<slug>/public/...）のアクセスは、実ファイルも含めて index.php に回す。
+  # index.php が site.yml の domain の同じパスへ 301 で転送する（独自ドメインからのアクセスには当てはまらない）
+  RewriteCond %{REQUEST_URI} ^/.+/sites/[^/]+/public(/|$)
+  RewriteRule !^index\.php$ index.php [QSA,L]
 
   # 実ファイル（ads.txt、assets/ など）以外は index.php へ
   RewriteCond %{REQUEST_FILENAME} !-f

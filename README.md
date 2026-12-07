@@ -47,7 +47,7 @@ deploy\deploy.bat             WinSCP で同期
 
 | ファイル | 内容 |
 |---|---|
-| `deploy/deploy.bat` | ダブルクリックでデプロイ。build-index → validate --deploy → WinSCP で同期 → mark-deployed。同期の前に y の確認がある |
+| `deploy/deploy.bat` | ダブルクリックでデプロイ。build-index → validate --deploy → WinSCP で同期 → mark-deployed → smoke-test（本番の確認）。同期の前に y の確認がある。smoke-test が失敗すると大きく警告する |
 | `deploy/deploy-preview.bat` | 同期せず、build-index・validate --deploy・変更ファイル・WinSCP の差分の表示だけ |
 | `deploy/deploy.php` | 上の2つの中身 |
 | `deploy/winscp-sync.txt` | WinSCP のスクリプト（除外ルール付きの synchronize remote） |
@@ -164,6 +164,7 @@ php -S localhost:8080 -t sites/kikinzoku/public sites/kikinzoku/public/index.php
 | `php tools/validate.php <slug> [--json] [--quiet]` | エラーと警告を出す。エラーがあれば終了コード 1 |
 | `php tools/validate.php <slug> --deploy [--last-deployed=path]` | アップロードしてよいかを判定する（下記）。止めるべき問題があるときだけ終了コード 1 |
 | `php tools/mark-deployed.php <slug>\|--all` | アップロード成功後に、index.json を `deploy/last-deployed/<slug>.index.json` に控え、`deploy/last-deploy.txt` に日時を書く（deploy.bat が実行する） |
+| `php tools/smoke-test.php <slug> [--initial-url=URL]` | 本番の URL にアクセスし、主要ページが 200、http→https が 301 1回、初期ドメイン経由が本来のドメインへ 301、core/・site.yml などが 403/404、非公開記事が 404、広告オフ時に広告タグがないことを確かめる。失敗があれば終了コード 1（deploy.bat が実行する） |
 | `php tools/similar.php <slug> "<タイトル案>" [--min=0.3]` | 既存の記事と ideas.yml のネタから、似ているものを出す |
 | `php tools/schedule.php <slug> --start=YYYY-MM-DD --time=08:00 [--dry-run]` | 合格した draft に、1日 publish_per_day 本ずつ日付を割り振る |
 | `php tools/stats.php <slug> [--json]` | 公開済み・予約済み・draft の本数、月別、カテゴリ別の集計 |

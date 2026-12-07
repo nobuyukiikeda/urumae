@@ -29,7 +29,8 @@ if (PHP_SAPI !== 'cli' && defined('MF_SITE_DIR')) {
     $site = new MF\Site(MF_SITE_DIR);
     $app = new MF\App($site);
     $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
-    $res = $app->handle($method, $_SERVER['REQUEST_URI'] ?? '/', $_GET);
+    // 初期ドメインや www 付きなど、site.yml の domain 以外からのアクセスは https://<domain> へ 301（本番のみ）
+    $res = $app->canonicalRedirect($_SERVER) ?? $app->handle($method, $_SERVER['REQUEST_URI'] ?? '/', $_GET);
     $res->headers['X-Content-Type-Options'] = 'nosniff';
     $res->headers['Referrer-Policy'] = 'strict-origin-when-cross-origin';
     if ($method === 'HEAD') {

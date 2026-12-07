@@ -73,9 +73,9 @@ final class Site
         if ($domain === '') {
             return '';
         }
-        if (preg_match('#^https?://#u', $domain)) {
-            return rtrim($domain, '/');
-        }
+        // canonical・OGP・sitemap・RSS・JSON-LD の URL はリクエストから判定せず、常に https://<domain> で組み立てる
+        // （さくらは前段のプロキシで SSL を終端するため、PHP からは https かどうかを正しく判定できない）
+        $domain = preg_replace('#^[a-z]+://#iu', '', $domain) ?? $domain;
         return 'https://' . rtrim($domain, '/');
     }
 

@@ -18,12 +18,46 @@ final class App
     /**
      * @param bool|null $development null なら Env::isDevelopment()。false（本番）では index.json を作り直さない
      */
+    private bool $development;
+
     public function __construct(private Site $site, ?int $now = null, ?bool $development = null)
     {
         $this->now = $now ?? time();
-        $this->repo = new PostRepository($site, $this->now, $development ?? Env::isDevelopment());
+        $this->development = $development ?? Env::isDevelopment();
+        $this->repo = new PostRepository($site, $this->now, $this->development);
         $this->view = new View();
         $this->ads = new Ads($site);
+    }
+
+    /**
+     * 本番で、site.yml の domain 以外のホスト名（初期ドメイン、www 付きなど）や、初期ドメイン経由のパス
+     * （/media-factory/sites/<slug>/public/...）で来たアクセスを、https://<domain> の同じパスへ 301 で転送する。
+     * 開発モードと、domain が未設定のときは転送しない。転送が不要なら null。
+     * @param array<string,mixed> $server $_SERVER（HTTP_HOST・REQUEST_URI・SCRIPT_NAME を使う）
+     */
+    public function canonicalRedirect(array $server): ?Response
+    {
+        if ($this->development || $this->site->str('domain') === '') {
+            return null;
+        }
+        $want = strtolower($this->site->host());
+        $host = strtolower((string)($server['HTTP_HOST'] ?? ''));
+        $host = preg_replace('/:\d+$/u', '', $host) ?? $host;
+        $uri = (string)($server['REQUEST_URI'] ?? '/');
+        $path = (string)parse_url($uri, PHP_URL_PATH);
+        $query = (string)parse_url($uri, PHP_URL_QUERY);
+        // front controller（public/index.php）より上のパス。独自ドメインなら空、初期ドメイン経由なら /media-factory/sites/<slug>/public
+        $prefix = rtrim(str_replace('\\', '/', dirname((string)($server['SCRIPT_NAME'] ?? '/index.php'))), '/.');
+        $viaPrefix = $prefix !== '' && ($path === $prefix || str_starts_with($path, $prefix . '/'));
+        if ($host === $want && !$viaPrefix) {
+            return null;
+        }
+        $rest = $viaPrefix ? substr($path, strlen($prefix)) : $path;
+        if ($rest === '' || $rest === '/index.php') {
+            $rest = '/';
+        }
+        $location = $this->site->baseUrl() . $rest . ($query !== '' ? '?' . $query : '');
+        return new Response(301, '', ['Location' => $location, 'Content-Type' => 'text/plain; charset=UTF-8']);
     }
 
     public function repo(): PostRepository

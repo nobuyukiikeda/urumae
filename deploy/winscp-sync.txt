@@ -6,6 +6,7 @@
 #
 # ローカル → サーバーの一方向の同期。サーバーにだけあるファイルは削除する（-delete）。
 # 除外したファイル・フォルダは、アップロードも削除もしない。
+#   サーバーにだけ置かれるもの（.well-known/ = SSL 証明書の発行・更新用、google*.html = Search Console の確認用ファイル）も除外して、消さないようにする
 #   .git/ .claude/ deploy/ docs/ prompts/ tests/ と sites/_template/、ideas.yml、keywords.yml、
 #   cache/ の中身のうち index.json と .htaccess 以外（*.tmp、.gitkeep）、OS やエディタのファイル
 # sites/<slug>/cache/index.json と sites/<slug>/state/live.json はアップロードする（公開判定の結果。サーバーでは判定し直さない）
@@ -14,6 +15,6 @@
 option batch abort
 option confirm off
 open "%1%"
-synchronize remote -delete %4% -permissions=604 -filemask="|.git/; .claude/; deploy/; docs/; prompts/; tests/; _template/; .gitignore; .gitattributes; ideas.yml; keywords.yml; *.tmp; .gitkeep; *.bak; *.swp; *~; Thumbs.db; desktop.ini; .DS_Store; .idea/; .vscode/" "%2%" "%3%"
+synchronize remote -delete %4% -permissions=604 -filemask="|.git/; .claude/; deploy/; docs/; prompts/; tests/; _template/; .gitignore; .gitattributes; ideas.yml; keywords.yml; *.tmp; .gitkeep; *.bak; *.swp; *~; Thumbs.db; desktop.ini; .DS_Store; .idea/; .vscode/; .well-known/; google*.html" "%2%" "%3%"
 close
 exit

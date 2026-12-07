@@ -7,6 +7,7 @@
 //   2. 全サイトの php tools/validate.php <slug> --deploy（1サイトでも終了コード 1 ならアップロードしない）
 //   3. WinSCP で同期（deploy/winscp-sync.txt）
 //   4. 成功したら php tools/mark-deployed.php（index.json の控えと deploy/last-deploy.txt を更新）
+//   5. 全サイトの php tools/smoke-test.php（本番の URL に実際にアクセスして確認）。失敗したら大きく警告し、終了コード 2
 // -preview：1・2 と、前回のデプロイからの変更ファイル・WinSCP の差分の表示だけを行う（同期も mark-deployed もしない）
 // -yes：同期の前の確認（y の入力）を省く
 declare(strict_types=1);
@@ -57,6 +58,7 @@ if ($conf === false) {
 $winscp = trim((string)($conf['WINSCP'] ?? 'C:\Program Files (x86)\WinSCP\WinSCP.com'), " \"'");
 $session = trim((string)($conf['SESSION'] ?? ''), " \"'");
 $remote = rtrim(trim((string)($conf['REMOTE_ROOT'] ?? ''), " \"'"), '/');
+$initialUrl = rtrim(trim((string)($conf['INITIAL_URL'] ?? ''), " \"'"), '/');
 if ($session === '') {
     mf_fail('設定ファイルの SESSION（WinSCP に保存したセッション名）が空です');
 }
@@ -155,5 +157,30 @@ mf_step('4. 控えの更新（mark-deployed）');
 if (mf_run(array_merge([PHP_BINARY, 'tools/mark-deployed.php'], $sites)) !== 0) {
     mf_fail('【注意】アップロードは成功しましたが、控えの更新に失敗しました。php tools/mark-deployed.php --all を実行してください。');
 }
-echo "\nデプロイが終わりました。\n" . $gitNote;
+// ---- 5. 本番の確認 ----
+mf_step('5. 本番の確認（smoke-test）');
+$smokeNg = [];
+foreach ($sites as $slug) {
+    $args = [PHP_BINARY, 'tools/smoke-test.php', $slug];
+    if ($initialUrl !== '') {
+        $args[] = '--initial-url=' . $initialUrl;
+    }
+    echo "\n";
+    if (mf_run($args) !== 0) {
+        $smokeNg[] = $slug;
+    }
+}
+if ($smokeNg !== []) {
+    $bar = str_repeat('!', 64);
+    fwrite(STDERR, "\n{$bar}\n!!\n!!  【警告】アップロードは終わりましたが、本番の確認（smoke-test）で失敗があります\n"
+        . '!!  対象: ' . implode(', ', $smokeNg) . "\n"
+        . "!!  上の [NG] の行を確認してください。表示されない・中身が見えている などの可能性があります\n"
+        . "!!  直したら deploy.bat をもう一度実行するか、php tools/smoke-test.php <slug> で確かめ直してください\n!!\n{$bar}\n");
+    echo $gitNote;
+    exit(2);
+}
+if ($initialUrl === '') {
+    echo "\n（deploy.local.conf の INITIAL_URL が未設定のため、初期ドメイン経由の確認はしていません）\n";
+}
+echo "\nデプロイが終わりました。本番の確認もすべて通りました。\n" . $gitNote;
 exit(0);

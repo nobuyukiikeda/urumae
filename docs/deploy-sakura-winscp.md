@@ -9,7 +9,7 @@
 1. コントロールパネルで、ドメイン・公開フォルダ・SSL・PHP・SSH を設定する（1章）
 2. WinSCP で接続できるようにし、`deploy/deploy.local.conf` を作る（2章）
 3. サンプル記事を消してから、`deploy\deploy-preview.bat` → `deploy\deploy.bat` でアップロードする（3章）
-4. 公開後の確認をする（4章）。初日に Search Console と GA4 も設定する（5章）
+4. deploy.bat が自動で実行する smoke-test の結果と、目で見る項目を確認する（4章）。初日に Search Console と GA4 も設定する（5章）
 
 ---
 
@@ -32,8 +32,14 @@
 ```
 
 注意：www の下にあるので、**初期ドメイン（`アカウント名.sakura.ne.jp`）からは `core/` や `site.yml` の URL を作れてしまいます**。
-キットのルート、`sites/`、各サイトの `cache/`・`state/` に置いた `.htaccess`（`Require all denied`）で拒否しています。
-アップロード後に、必ず 4章の確認で 403 か 404 になることを確かめてください。
+キットのルート、`core/`、`vendor/`、`tools/`、`sites/`、各サイトの `content/`・`cache/`・`state/` に置いた `.htaccess`（`Require all denied`）で拒否しています。
+この拒否は下のフォルダにも継承されるので、各サイトの `public/.htaccess` だけは `Require all granted` で明示的に許可しています。
+
+また、初期ドメイン経由で公開フォルダを開いた場合（`https://アカウント名.sakura.ne.jp/media-factory/sites/kikinzoku/public/...`）や、
+`www.` 付きなど site.yml の `domain` と違うホスト名で来たアクセスは、`https://<domain>` の同じパスへ 301 で転送します
+（`public/.htaccess` と `core/App.php` の `canonicalRedirect()`。開発モードでは転送しません）。同じ内容が別の URL で見えるのを防ぐためです。
+
+どちらも、アップロード後に deploy.bat が実行する smoke-test（4章）で自動的に確かめます。
 
 ### 1-2. ドメインの追加と公開フォルダの設定
 
@@ -68,12 +74,26 @@
 3. 発行まで数十分〜数時間。完了のメールが届きます（公式：<https://help.sakura.ad.jp/rs/2153/>）
    - 独自ドメインと、そのサブドメインが対象です。ドメインの A レコードがさくらを向いている必要があります
 
-**http → https のリダイレクト**は、各サイトの `public/.htaccess` に入れてあります（301。さくらのマニュアル
-<https://help.sakura.ad.jp/rs/2214/> の書き方 `RewriteCond %{HTTPS} off` と同じ）。
+**http → https のリダイレクト**は、各サイトの `public/.htaccess` に入れてあります（301）。
 
+さくらのレンタルサーバは前段にプロキシがあり、https のアクセスもサーバーには http で届きます。そのため `%{HTTPS}` や
+PHP の `$_SERVER['HTTPS']` では https かどうかを判定できません（`%{HTTPS} off` だけで判定すると、https でも転送してループします）。
+そこで、プロキシ経由（https）のときに付く **`X-Sakura-Forwarded-For` ヘッダーが無いときだけ** 転送します。
+
+```apache
+RewriteCond %{HTTP:X-Sakura-Forwarded-For} ^$
+RewriteCond %{HTTPS} !=on
+RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+```
+
+- canonical、OGP、sitemap、RSS、JSON-LD の URL は、リクエストからは判定せず、site.yml の `domain` から常に `https://` で組み立てます
 - **証明書が有効になってから**アップロードしてください。先にアップロードすると、https に飛ばされて表示できません
-- コントロールパネルの「HTTPS転送設定」（302 の転送）は使わなくて構いません。検索エンジン向けには .htaccess の 301 のほうが適しています
-- 古い記事で見かける `X_SAKURA_FORWARDED_FOR` を使う書き方は、さくらが非推奨にしているので使いません
+- さくらのマニュアルは、環境変数 `X_SAKURA_FORWARDED_FOR` を使う書き方を非推奨としています。上の書き方はリクエストのヘッダーを見るものですが、
+  サーバーの OS の更新などで動きが変わる可能性はあります。**毎回のデプロイ後に smoke-test が「http → https の 301 が1回だけ」を確かめる**ので、
+  失敗したらこの3行を見直してください
+
+**さくらのコントロールパネルで .htaccess を書き換える機能（常時SSL化、HTTPS転送設定 など）は使いません。.htaccess は git で管理します。**
+コントロールパネルが .htaccess を書き換えると、次の deploy.bat でローカルの内容に戻され、設定が二重になったり消えたりするためです。
 
 ### 1-4. PHP のバージョン（8.3 以上）
 
@@ -165,7 +185,11 @@ WinSCP.ini にエクスポートした場合や、.ppk・鍵のファイルは**
 WINSCP = "C:\Program Files (x86)\WinSCP\WinSCP.com"   ; WinSCP.exe ではなく WinSCP.com
 SESSION = "sakura-media"                              ; 2-3 で付けたセッション名
 REMOTE_ROOT = "/home/アカウント名/www/media-factory"   ; 1-1 で決めた置き場所
+INITIAL_URL = "https://アカウント名.sakura.ne.jp/media-factory"  ; 初期ドメインで REMOTE_ROOT を開く URL（smoke-test 用）
 ```
+
+- `INITIAL_URL` を書くと、smoke-test が初期ドメイン経由で `core/` や `site.yml` が見えないこと、本来のドメインへ転送されることも確かめます
+  （書かないと、その項目は「確かめていない」として飛ばします）
 
 - `REMOTE_ROOT` には **www の直下そのものは指定できません**（同期はサーバーにだけあるファイルを削除するため、
   ほかのファイルを消さないよう、deploy.php が `/home/アカウント名/www/フォルダ名` の形かを確かめます）
@@ -207,7 +231,10 @@ kikinzoku には、動作確認用のサンプル記事（slug が `sample-` で
    - `REMOTE_ROOT` のフォルダがまだ無い場合は、WinSCP でサーバーに `media-factory` フォルダを作ってから実行します
 3. 一覧に問題がなければ、**`deploy\deploy.bat` をダブルクリック**
    - 「続けるには y を入力」と出たら `y` を入力して Enter
-4. 1-2 の公開フォルダを設定し、4章の確認をする
+4. 1-2 の公開フォルダを設定し、smoke-test（4章）を実行し直して、すべて [OK] になることを確かめる
+   ```
+   php tools/smoke-test.php kikinzoku --initial-url=https://アカウント名.sakura.ne.jp/media-factory
+   ```
 
 ### 3-3. パーミッションの確認（初回のあと）
 
@@ -239,6 +266,7 @@ deploy.bat が行うこと（中身は `deploy/deploy.php`）：
 | 2 | 全サイトの `php tools/validate.php <slug> --deploy` | 1サイトでも終了コード 1 なら、理由を表示して止まる |
 | 3 | `winscp.com /script=deploy\winscp-sync.txt`（ローカル → サーバーの一方向。サーバーにだけあるファイルは削除） | 止まる。控えは更新しない |
 | 4 | `php tools/mark-deployed.php`（index.json の控えを deploy/last-deployed/ に、日時を deploy/last-deploy.txt に） | 手で再実行するよう表示 |
+| 5 | 全サイトの `php tools/smoke-test.php <slug>`（本番の URL に実際にアクセスして確認。4章） | 大きく警告を出し、終了コード 2 |
 
 2 で止まるのは、次のどれかがあるときだけです。draft・予約中の記事のエラーは一覧に出るだけで、先に進みます。
 
@@ -259,41 +287,47 @@ build-index で `state/live.json` が更新されたら、最後に案内が出�
 | 必ずアップロードする | `sites/<slug>/cache/index.json` と `sites/<slug>/state/live.json`（公開判定の結果。サーバーでは判定し直さない。index.json が無いと記事が 503 になる） |
 | そのほか | `core/`、`tools/`、`vendor/`、`sites/<slug>/`（site.yml、content/、public/ など） |
 
-除外のルールは `deploy/winscp-sync.txt` の `-filemask` にあります。cache/ に置くのは index.json（と .htaccess）だけの設計です。
+| 削除しない（サーバーにだけあるもの） | `.well-known/`（SSL 証明書の発行・更新）、`google*.html`（Search Console の確認用ファイル） |
+
+除外のルールは `deploy/winscp-sync.txt` の `-filemask` にあります。除外したものは、アップロードも削除もしません。
+cache/ に置くのは index.json（と .htaccess）だけの設計です。
 
 ---
 
-## 4. 公開後の確認チェックリスト
+## 4. 公開後の確認
 
-ドメインを `https://kin-urumae.com`、初期ドメインを `https://アカウント名.sakura.ne.jp` として書きます。
+### 4-1. smoke-test（自動）
 
-**表示**
+deploy.bat は、同期と mark-deployed の後に、全サイトで smoke-test を自動で実行します。手で実行するときは：
 
-- [ ] トップ `/`、記事 `/posts/<slug>/`、カテゴリ `/category/<slug>/`、タグ `/tag/<名前>/`、検索 `/search/?q=金`
-- [ ] ツールページ `/tools/kaitori-simulator/`、`/tools/kokuin-hayamihyo/`
-- [ ] 存在しない URL（`/posts/no-such-page/`）が 404 になる
-- [ ] `/sitemap.xml` と `/robots.txt`（sitemap の URL が https になっている）
-- [ ] `http://kin-urumae.com/` が `https://` に 301 で転送される
-- [ ] 未来日付（予約中）の記事の URL が 404 になる
-- [ ] サンプル記事（`/posts/sample-kokuin-mikata/` など）が 404 になる
+```
+php tools/smoke-test.php kikinzoku --initial-url=https://アカウント名.sakura.ne.jp/media-factory
+```
+
+本番の URL（site.yml の `domain`）に実際にリクエストを送り、次をすべて確かめます。結果は [OK] / [NG] / [--]（確かめていない）の一覧で出て、
+1つでも [NG] があれば終了コード 1 です（deploy.bat では大きな警告になります）。
+
+| 確かめること | 期待する結果 |
+|---|---|
+| https のトップ、記事、カテゴリ、タグ、検索、ツールページ、sitemap.xml、robots.txt | 200 |
+| http のトップと記事 | https の同じ URL へ 301 が1回だけ（転送先が 200。ループしない） |
+| 初期ドメイン経由の公開フォルダ（`/media-factory/sites/<slug>/public/…`） | 本来のドメインの同じパスへ 301 |
+| `core/`、`vendor/`、`tools/`、`site.yml`、`state/live.json`、`cache/index.json`、`content/` の URL（初期ドメイン経由）、`/.htaccess` | 403 か 404 で、中身が返らない |
+| 存在しない記事、予約中・ブロック中の記事、サンプル記事 | 404 |
+| ads.mode が none のとき、トップと記事の HTML | `adsbygoogle` が含まれない |
+
+使う記事・カテゴリ・タグは、ローカルの `cache/index.json`（アップロードしたもの）から選びます。
+
+### 4-2. smoke-test では確かめられないこと（目で見る）
+
+- [ ] トップ・記事・ツールページの見た目（スマートフォンとパソコンの両方で、崩れ・文字化けがないか）
 - [ ] 記事中の、まだ公開されていない記事へのリンクが文字だけになっている
-
-**公開判定のファイル**
-
-- [ ] `sites/<slug>/cache/index.json` がサーバーにある（WinSCP で確認。無いと記事が 503 になる）
-- [ ] サーバーに `MF_ENV=development` を設定していない（未設定なら本番モード）
-
-**Web から見えないこと**（403 か 404 になれば OK。表示されたら .htaccess がアップロードされているか確認）
-
-- [ ] `https://アカウント名.sakura.ne.jp/media-factory/core/bootstrap.php`
-- [ ] `https://アカウント名.sakura.ne.jp/media-factory/sites/kikinzoku/site.yml`
-- [ ] `https://アカウント名.sakura.ne.jp/media-factory/sites/kikinzoku/content/pages/about.md`
-- [ ] `https://アカウント名.sakura.ne.jp/media-factory/sites/kikinzoku/cache/index.json`
-- [ ] `https://アカウント名.sakura.ne.jp/media-factory/sites/kikinzoku/state/live.json`
-- [ ] `https://kin-urumae.com/.htaccess`
+- [ ] 運営者情報・プライバシーポリシー・免責事項・お問い合わせの文面（ドメイン、運営者名、問い合わせ先が正しいか）
+- [ ] サーバーに `MF_ENV=development` を設定していない（未設定なら本番モード。.htaccess に SetEnv を書いていない）
+- [ ] 初回だけ：3-3 のパーミッション（ファイル 604、フォルダ 705）
+- [ ] 初回だけ：Search Console と GA4（5章）
 
 ---
-
 ## 5. Search Console と GA4 の設定（公開初日）
 
 ### 5-1. Search Console
