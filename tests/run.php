@@ -380,6 +380,16 @@ ok($all['lv-next-1']['errors'] === [] && has(implode('', $all['lv-next-2']['erro
 $all = bySlug((new PostRepository($s, strtotime('2027-06-01')))->rebuild());
 ok($all['lv-0']['errors'] === [] && $all['lv-2']['errors'] === [], 'launch.date を過ぎて再生成しても、初日の記事はエラーにならない');
 
+// ideas.yml の order の順に割り振る（order の無い記事は後ろにファイル名順）
+$s = makeSite('launch-order', ['launch' => ['date' => '2027-04-01', 'count' => 2]]);
+$launchDrafts($s, 4);
+file_put_contents($s->dir . '/ideas.yml', "ideas:\n"
+    . "  - { id: 1, title: 一, keyword: k, angle: a, layer: 潜在, category: item, status: done, slug: ld-3, order: 1 }\n"
+    . "  - { id: 2, title: 二, keyword: k, angle: a, layer: 潜在, category: item, status: done, slug: ld-1, order: 2 }\n");
+$plan = (new Scheduler($s, new PostRepository($s)))->plan('2027-04-01', '08:00', strtotime('2027-03-31 12:00'));
+ok(array_column($plan, 'slug') === ['ld-3', 'ld-1', 'ld-0', 'ld-2'] && $hm($plan)[1] === '2027-04-01T08:01',
+    'order の付いた記事を初日に先に割り振り、残りはファイル名順（' . implode(', ', array_column($plan, 'slug')) . '）');
+
 // 書式が正しくない launch は使わず、警告する
 $s = makeSite('launch5', ['launch' => ['date' => '4月1日', 'count' => 10]]);
 ok($s->launch() === null && $s->dayLimit('2027-04-01') === 1, '書式が正しくない launch は使わない');
@@ -912,6 +922,13 @@ ok($code === 0 && has($out, '2 / 4'), 'short を足しても半数以上を保�
 ok($code === 4, 'short を足すと standard・long が半数を下回るなら追加しない（終了コード 4）');
 [$code, $out] = $ideasCli('set 3 --length=long');
 ok($code === 0 && ((new MF\Ideas($s))->load()[2]['length'] ?? '') === 'long', 'set で length を変えられる');
+[$code, $out] = $ideasCli('set 2 --order=1');
+[$code2, $out2] = $ideasCli('list --status=idea');
+ok($code === 0 && ((new MF\Ideas($s))->load()[1]['order'] ?? null) === 1 && preg_match('/^\[順1\] #2 /u', $out2) === 1, 'set --order で順番を付け、list はその順で先頭に出す');
+[$code, $out] = $ideasCli('set 2 --order=0');
+ok($code === 1, 'order は 1 以上の整数');
+[$code, $out] = $ideasCli('set 2 --order=none');
+ok($code === 0 && !isset((new MF\Ideas($s))->load()[1]['order']), 'set --order=none で順番を外す');
 [$code, $out] = $ideasCli('start 1 --slug=kihei-uru');
 ok($code === 1 && has($out, '既に使われています'), '既存記事の slug では着手できない');
 [$code, $out] = $ideasCli('start 1 --slug=kataho-piasu');

@@ -8,6 +8,7 @@ disable-model-invocation: true
 # publish-plan <slug> [開始日] [時刻]
 
 日付の割り振りは `tools/schedule.php` が行う（1日 publish_per_day 本まで、site.yml の launch.date の日だけ launch.count 本まで、予約済みの日はスキップ）。
+割り振る順は ideas.yml の order（小さいほど先）。order の無い記事はその後ろにファイル名順。
 あなたは結果を見せて承認をもらうだけ。記事ファイルの日付や status を手で書き換えない。
 
 ## 読むもの

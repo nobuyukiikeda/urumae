@@ -3,7 +3,9 @@
 //   php tools/ideas.php <slug> list [--status=idea] [--json]
 //   php tools/ideas.php <slug> coverage            キーワードごとの記事数・ネタ数・使った切り口
 //   php tools/ideas.php <slug> add --title= --keyword= --angle= --layer=顕在|潜在 --category= --length=short|standard|long [--type=research|column] [--reader=] [--accept-similar]
-//   php tools/ideas.php <slug> set <id> --length=short|standard|long   長さの目標を変える（目標に届かず short にするときなど）
+//   php tools/ideas.php <slug> set <id> [--length=short|standard|long] [--order=N|none]
+//       length：長さの目標を変える（目標に届かず short にするときなど）
+//       order：書く順・公開する順（小さいほど先。write-articles と schedule が使う）。none で外す
 //   php tools/ideas.php <slug> start <id> --slug=<記事slug>   status を writing にし、draft の雛形を作る
 //   php tools/ideas.php <slug> finish <id> --result=done|failed|idea [--reason=]
 // ideas.yml を直接編集せず、このツールで追記・更新する（スキルの手作業を減らすため）。
@@ -33,7 +35,7 @@ try {
     switch ($cmd) {
         case 'list':
             $status = $str('status');
-            $rows = array_values(array_filter($store->load(), static fn($i) => $status === '' || $i['status'] === $status));
+            $rows = MF\Ideas::byOrder(array_values(array_filter($store->load(), static fn($i) => $status === '' || $i['status'] === $status)));
             if ($json) {
                 echo json_encode($rows, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR), "\n";
                 break;
@@ -43,7 +45,8 @@ try {
                 break;
             }
             foreach ($rows as $i) {
-                printf("#%-3d %-7s %-9s %s／%s／%s／%s／%s\n      %s%s\n", $i['id'], $i['status'], $i['category'] ?? '',
+                printf("%s#%-3d %-7s %-9s %s／%s／%s／%s／%s\n      %s%s\n",
+                    MF\Ideas::orderOf($i) === PHP_INT_MAX ? '' : '[順' . $i['order'] . '] ', $i['id'], $i['status'], $i['category'] ?? '',
                     $i['keyword'] ?? '', $i['angle'] ?? '', $i['layer'] ?? '', $i['type'] ?? '?', $i['length'] ?? 'length未設定', $i['title'],
                     !empty($i['slug']) ? "  → {$i['slug']}" : '');
                 if (!empty($i['reason'])) {
@@ -141,13 +144,32 @@ try {
         case 'set':
             $id = (int)($pos[2] ?? 0);
             $len = $str('length');
-            if (!isset(MF\Ideas::LENGTHS[$len])) {
+            $ord = $str('order');
+            if ($len === '' && $ord === '') {
+                mf_fail('--length か --order を指定してください');
+            }
+            if ($len !== '' && !isset(MF\Ideas::LENGTHS[$len])) {
                 mf_fail($lengthHelp);
+            }
+            if ($ord !== '' && $ord !== 'none' && !preg_match('/^[1-9]\d*$/', $ord)) {
+                mf_fail('--order は 1 以上の整数か none です');
             }
             $ideas = $store->load();
             $idx = MF\Ideas::find($ideas, $id);
             if ($idx === null) {
                 mf_fail("ネタ #{$id} がありません");
+            }
+            if ($ord !== '') {
+                if ($ord === 'none') {
+                    unset($ideas[$idx]['order']);
+                } else {
+                    $ideas[$idx]['order'] = (int)$ord;
+                }
+                $store->save($ideas);
+                echo "#{$id} の order を " . ($ord === 'none' ? '外しました' : "{$ord} にしました") . "\n";
+                if ($len === '') {
+                    break;
+                }
             }
             $old = (string)($ideas[$idx]['length'] ?? '未設定');
             $ideas[$idx]['length'] = $len;

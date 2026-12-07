@@ -6,6 +6,7 @@ namespace MF;
 /**
  * schedule：validate を通過し quality が合格している draft に、
  * 1日 publish_per_day 本ずつ日付を割り振って published にする。予約済みの日は空き枠だけ使う。
+ * 並び順は ideas.yml の order（小さいほど先）、無ければファイル名順。
  * site.yml の launch.date の日だけ launch.count 本まで（launch.date が今日より前なら使わない）。
  */
 final class Scheduler
@@ -45,7 +46,10 @@ final class Scheduler
 
         $candidates = array_values(array_filter($posts, static fn($p) =>
             $p['status'] === 'draft' && $p['errors'] === [] && $p['quality_total'] >= $threshold));
-        usort($candidates, static fn($a, $b) => $a['file'] <=> $b['file']);
+        // ideas.yml の order（書く順・公開する順）が付いた記事を先に小さい順で。それ以外はファイル名順
+        $order = (new Ideas($this->site))->orderBySlug();
+        $rank = static fn(array $p): int => $order[$p['slug']] ?? PHP_INT_MAX;
+        usort($candidates, static fn($a, $b) => [$rank($a), $a['file']] <=> [$rank($b), $b['file']]);
 
         // launch.date の日だけ launch.count 本まで。今日より前の launch.date は使わない
         $today = date('Y-m-d', $now);

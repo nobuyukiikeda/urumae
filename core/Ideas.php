@@ -14,7 +14,7 @@ final class Ideas
     public const STATUSES = ['idea', 'writing', 'done', 'failed'];
     public const LAYERS = ['顕在', '潜在'];
     /** 書き出すときの項目の並び */
-    public const FIELDS = ['id', 'title', 'keyword', 'angle', 'layer', 'category', 'type', 'length', 'reader', 'status', 'slug', 'reason', 'created'];
+    public const FIELDS = ['id', 'title', 'keyword', 'angle', 'layer', 'category', 'type', 'length', 'order', 'reader', 'status', 'slug', 'reason', 'created'];
     /** 記事の長さの目標（字数の下限・上限。null は上限なし）。検索意図から記事ごとに決める */
     public const LENGTHS = [
         'short' => [1000, 1500],    // 答えがシンプルで、長く書くと水増しになるもの
@@ -65,6 +65,36 @@ final class Ideas
         }
         usort($ideas, static fn($a, $b) => $a['id'] <=> $b['id']);
         return $ideas;
+    }
+
+    /**
+     * 書く順・公開する順（order: 1 以上の整数。小さいほど先）。order の無いネタは order 付きの後ろに id 順。
+     * @param list<array<string,mixed>> $ideas
+     * @return list<array<string,mixed>>
+     */
+    public static function byOrder(array $ideas): array
+    {
+        usort($ideas, static fn($a, $b) => [self::orderOf($a), (int)$a['id']] <=> [self::orderOf($b), (int)$b['id']]);
+        return $ideas;
+    }
+
+    /** @param array<string,mixed> $idea */
+    public static function orderOf(array $idea): int
+    {
+        $o = $idea['order'] ?? null;
+        return is_int($o) && $o > 0 ? $o : PHP_INT_MAX;
+    }
+
+    /** @return array<string,int> 記事 slug => order（order の付いたネタだけ） */
+    public function orderBySlug(): array
+    {
+        $out = [];
+        foreach ($this->load() as $i) {
+            if (!empty($i['slug']) && self::orderOf($i) !== PHP_INT_MAX) {
+                $out[(string)$i['slug']] = self::orderOf($i);
+            }
+        }
+        return $out;
     }
 
     /** @param list<array<string,mixed>> $ideas */

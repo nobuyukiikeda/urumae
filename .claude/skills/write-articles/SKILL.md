@@ -16,7 +16,9 @@ argument-hint: <slug> <本数>
 - 内容が重なりそうな既存記事があるときだけ、その記事の見出し（`## ` の行）を Grep で確認してよい
 
 ## 1本ごとの手順（本数ぶん繰り返す）
-1. **選ぶ**：status=idea から1件選ぶ（keywords.yml の priority が高いもの、まだ記事がないキーワードを優先）。
+1. **選ぶ**：status=idea から1件選ぶ。`[順N]` の付いたネタ（ideas.yml の order）があれば、**N の小さい順に必ずそれを選ぶ**。
+   order の付いたネタが無くなったら、keywords.yml の priority が高いもの、まだ記事がないキーワードを優先する。
+   （list は order の小さい順に並ぶ。order は公開する順でもあり、schedule がこの順で割り振る）
    英小文字・ハイフンの slug を決め、`php tools/ideas.php <slug> start <id> --slug=<記事slug>` を実行する。
    status が writing になり、`content/posts/<年>/<記事slug>.md` に draft の雛形ができる。
    終了コード 2（既存記事と似すぎ）なら `finish <id> --result=failed --reason="…"` にして次のネタへ
