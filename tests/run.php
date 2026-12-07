@@ -946,6 +946,51 @@ ok(!isset($idx['sample-live']) && isset($idx['real-post']), 'index.json も作�
 ok($code === 1, 'サンプルへのリンクが残っていれば終了コード 1');
 ok(MF\DeployCheck::run($s, null, NOW)['ok'] === true, '削除後は validate --deploy が通る');
 
+group('内部リンク（非公開の記事へのリンクは、公開されるまで文字だけにする）');
+$s = makeSite('links');
+writePost($s, 'live-target', ['title' => '公開中のリンク先', 'published_at' => date('c', NOW - 86400 * 6)]);
+writePost($s, 'future-target', ['title' => '予約中のリンク先', 'published_at' => date('c', NOW + 86400 * 2)]);
+writePost($s, 'draft-target', ['title' => '下書きのリンク先', 'status' => 'draft', 'published_at' => null]);
+writePost($s, 'blocked-target', ['title' => '不合格のリンク先', 'published_at' => date('c', NOW - 86400 * 4),
+    'quality' => ['intent' => 2, 'originality' => 2, 'accuracy' => 2, 'readability' => 2, 'total' => 8]]);
+writePost($s, 'linker', ['title' => 'いろいろな記事にリンクする記事', 'published_at' => date('c', NOW - 86400 * 5)],
+    "[公開中へ](/posts/live-target/)、[予約中へ](/posts/future-target/)、[絶対URLで予約中へ](https://test.example/posts/future-target/#h-1)、"
+    . "[下書きへ](/posts/draft-target/)、[不合格へ](/posts/blocked-target/)、[タイプミス](/posts/no-such-post/)、[外部](https://other.example/posts/live-target/)\n\n"
+    . defaultBody('linker'));
+file_put_contents($s->pagesDir() . '/about.md', "---\ntitle: 運営者情報\n---\n[予約中の記事](/posts/future-target/) と [公開中の記事](/posts/live-target/)\n");
+$idx = bySlug((new PostRepository($s, NOW))->rebuild());
+$html = get(new App($s, NOW), '/posts/linker/')->body;
+ok(has($html, 'href="/posts/live-target/"'), '公開中の記事へのリンクはそのまま');
+ok(!has($html, 'href="/posts/future-target/"') && !has($html, 'href="https://test.example/posts/future-target/') && has($html, '予約中へ') && has($html, '絶対URLで予約中へ'),
+    '予約中の記事へのリンクは外して文字だけを表示する（自サイトの絶対 URL も同じ）');
+ok(!has($html, 'href="/posts/draft-target/"') && !has($html, 'href="/posts/blocked-target/"') && !has($html, 'href="/posts/no-such-post/"') && has($html, 'タイプミス'),
+    'draft・ブロック中・存在しない記事へのリンクも文字だけ');
+ok(has($html, 'href="https://other.example/posts/live-target/"'), '他サイトの /posts/ へのリンクは対象外');
+ok(!has($html, 'link-pending'), '本番の表示では印（link-pending）を付けない');
+$html = get(new App($s, NOW + 86400 * 3), '/posts/linker/')->body;
+ok(has($html, 'href="/posts/future-target/"') && has($html, 'href="https://test.example/posts/future-target/#h-1"'), '公開日を過ぎると、自動でリンクになる');
+ok(!has($html, 'href="/posts/draft-target/"'), '公開日を過ぎても draft へのリンクは外したまま');
+$page = get(new App($s, NOW), '/about/')->body;
+ok(!has($page, 'href="/posts/future-target/"') && has($page, 'href="/posts/live-target/"'), '固定ページの内部リンクも同じ扱い');
+writePost($s, 'draft-linker', ['title' => '下書きからリンクする記事', 'status' => 'draft', 'published_at' => null],
+    "[予約中へ](/posts/future-target/)\n\n" . defaultBody('draft-linker'));
+(new PostRepository($s, NOW))->rebuild();
+ok(has(get(new App($s, NOW), '/posts/draft-linker/', ['preview' => 'secret-token-123'])->body, 'class="link-pending"'), 'プレビューでは、外したリンクに点線の印を付ける');
+$idx = bySlug((new PostRepository($s, NOW))->rebuild());
+ok(has(implode('', $idx['linker']['warnings']), 'リンク先の記事がありません：/posts/no-such-post/'), '存在しない slug へのリンクは警告');
+ok(!has(implode('', $idx['linker']['warnings']), 'future-target') && $idx['linker']['errors'] === [], '非公開の記事へのリンクは警告にもエラーにもしない');
+$pl = MF\Validator::pendingLinks(array_values($idx), NOW);
+$plMap = [];
+foreach ($pl as $r) {
+    $plMap[$r['slug'] . '→' . $r['to']] = $r['state'];
+}
+ok(isset($plMap['linker→future-target']) && str_starts_with($plMap['linker→future-target'], '予約中') && ($plMap['linker→draft-target'] ?? '') === 'draft'
+    && ($plMap['linker→blocked-target'] ?? '') === 'ブロック中', '公開中の記事から非公開の記事へのリンクを「情報」として一覧にする（予約中・draft・ブロック中）');
+ok(!isset($plMap['linker→no-such-post']) && !isset($plMap['linker→live-target']) && !isset($plMap['draft-linker→future-target']), '一覧には存在しない slug・公開中の記事・非公開の記事からのリンクを含めない');
+ok(!array_filter(MF\Validator::pendingLinks(array_values($idx), NOW + 86400 * 3), static fn($r) => $r['to'] === 'future-target'), '公開日を過ぎた記事は一覧から消える');
+ok(MF\Markdown::postSlugFromHref('/posts/abc-1/') === 'abc-1' && MF\Markdown::postSlugFromHref('https://www.test.example/posts/abc/', 'test.example') === 'abc'
+    && MF\Markdown::postSlugFromHref('/posts/abc/extra/') === null && MF\Markdown::postSlugFromHref('mailto:/posts/abc/') === null, 'リンク先の slug の判定');
+
 // ================================================================ 17. PHP の警告
 group('PHP の Deprecated・Notice・Warning（E_ALL）');
 ok($GLOBALS['mf_php_errors'] === [], 'テスト全体で PHP の警告が0件' . ($GLOBALS['mf_php_errors'] ? "\n    " . implode("\n    ", array_unique($GLOBALS['mf_php_errors'])) : ''));

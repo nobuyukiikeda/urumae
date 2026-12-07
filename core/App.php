@@ -187,7 +187,8 @@ final class App
             return $this->notFound();
         }
         $isPreviewOnly = !PostRepository::isPublic($post, $this->now);
-        $md = Markdown::render($post['body'], $post['sponsored'], $this->site->host());
+        // 非公開の記事へのリンクは文字だけにする（プレビューでは点線で印を付ける）
+        $md = Markdown::render($post['body'], $post['sponsored'], $this->site->host(), $this->repo->linkable($this->now), $preview || $isPreviewOnly);
         $slots = $this->ads->slotsFor($post);
         $html = Markdown::insertBeforeSecondH2($md['html'], $slots['middle']);
         $catName = $this->site->categoryName($post['category']);
@@ -246,7 +247,7 @@ final class App
         if ($page === null) {
             return $this->notFound();
         }
-        $md = Markdown::render($page['body'], false, $this->site->host());
+        $md = Markdown::render($page['body'], false, $this->site->host(), $this->repo->linkable($this->now));
         $html = $this->pagePlaceholders($md['html']);
         $body = $this->view->render('page', ['site' => $this->site, 'page' => $page, 'html' => $html]);
         return $this->layout($body, [

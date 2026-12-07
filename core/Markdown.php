@@ -16,6 +16,11 @@ final class Markdown extends \Parsedown
     private int $headingSeq = 0;
     private bool $sponsored = false;
     private string $siteHost = '';
+    /** @var (callable(string):bool)|null 内部リンク（/posts/<slug>/）の先が公開中か。false ならリンクを外して文字だけにする */
+    private $linkable = null;
+    private bool $markPending = false;
+    /** @var list<string> 本文中の内部リンク先の slug */
+    private array $internal = [];
 
     public function __construct()
     {
@@ -26,11 +31,13 @@ final class Markdown extends \Parsedown
     /**
      * @return array{html:string,toc:list<array{level:int,id:string,text:string}>,h2:list<string>}
      */
-    public static function render(string $markdown, bool $sponsored = false, string $siteHost = ''): array
+    public static function render(string $markdown, bool $sponsored = false, string $siteHost = '', ?callable $linkable = null, bool $markPending = false): array
     {
         $md = new self();
         $md->sponsored = $sponsored;
         $md->siteHost = strtolower($siteHost);
+        $md->linkable = $linkable;
+        $md->markPending = $markPending;
         $html = $md->text($markdown);
         $h2 = [];
         foreach ($md->toc as $t) {
@@ -38,7 +45,33 @@ final class Markdown extends \Parsedown
                 $h2[] = $t['text'];
             }
         }
-        return ['html' => $html, 'toc' => $md->toc, 'h2' => $h2];
+        return ['html' => $html, 'toc' => $md->toc, 'h2' => $h2, 'links' => array_values(array_unique($md->internal))];
+    }
+
+    /**
+     * 本文中の内部リンク（/posts/<slug>/。自サイトの絶対 URL を含む）の slug 一覧。index 生成・validate 用
+     * @return list<string>
+     */
+    public static function internalLinks(string $markdown, string $siteHost = ''): array
+    {
+        return self::render($markdown, false, $siteHost)['links'];
+    }
+
+    /** href が自サイトの記事ページなら slug を返す */
+    public static function postSlugFromHref(string $href, string $siteHost = ''): ?string
+    {
+        $parts = parse_url($href);
+        if ($parts === false || !isset($parts['path'])) {
+            return null;
+        }
+        $host = strtolower((string)($parts['host'] ?? ''));
+        if ($host !== '' && $host !== strtolower($siteHost) && $host !== 'www.' . strtolower($siteHost)) {
+            return null;
+        }
+        if ($host === '' && isset($parts['scheme'])) {
+            return null;
+        }
+        return preg_match('#^/posts/([a-z0-9]+(?:-[a-z0-9]+)*)/?$#u', $parts['path'], $m) ? $m[1] : null;
     }
 
     /** 見出しだけを素早く取り出す（index 生成・validate 用） */
@@ -98,6 +131,21 @@ final class Markdown extends \Parsedown
             return $link;
         }
         $href = (string)($link['element']['attributes']['href'] ?? '');
+        $slug = self::postSlugFromHref($href, $this->siteHost);
+        if ($slug !== null) {
+            $this->internal[] = $slug;
+            if ($this->linkable !== null && !($this->linkable)($slug)) {
+                // リンク先が非公開：公開されるまでリンクを外して文字だけにする（公開されると次の表示から自動でリンクになる）
+                $link['element']['name'] = 'span';
+                $link['element']['attributes'] = $this->markPending
+                    ? ['class' => 'link-pending', 'title' => 'リンク先は非公開のため、公開されるまでリンクを外しています']
+                    : [];
+                if ($link['element']['attributes'] === []) {
+                    unset($link['element']['attributes']);
+                }
+            }
+            return $link;
+        }
         $host = strtolower((string)parse_url($href, PHP_URL_HOST));
         if ($host !== '' && $host !== $this->siteHost) {
             $rel = ['noopener'];

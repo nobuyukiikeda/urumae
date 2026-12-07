@@ -94,3 +94,6 @@ main.wrap{padding-top:1rem;padding-bottom:3rem;min-height:60vh}
   body{font-size:17px}
   .post-title{font-size:1.7rem}
 }
+
+/* プレビュー：公開されるまでリンクを外している内部リンク */
+.link-pending { border-bottom: 1px dotted #b45309; cursor: help; }

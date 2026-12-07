@@ -68,6 +68,35 @@ final class Validator
             count($shown), number_format((int)$opt['standard_chars']), $std, (int)round($ratio * 100), (int)round($opt['standard_ratio'] * 100))];
     }
 
+    /**
+     * 公開中の記事から、非公開（draft・予約中・ブロック中）の記事へのリンク。表示時はリンクを外して文字だけにしている。
+     * 警告にもエラーにもしない情報（リンク先が公開されると自動でリンクになる）。存在しない slug は validate の警告で扱う。
+     * @param list<array<string,mixed>> $posts index.json の記事
+     * @return list<array{file:string,slug:string,to:string,state:string}>
+     */
+    public static function pendingLinks(array $posts, int $now): array
+    {
+        $bySlug = [];
+        foreach ($posts as $p) {
+            $bySlug[$p['slug']] ??= $p;
+        }
+        $out = [];
+        foreach ($posts as $p) {
+            if (!PostRepository::isPublic($p, $now)) {
+                continue;
+            }
+            foreach ($p['links'] ?? [] as $to) {
+                $q = $bySlug[$to] ?? null;
+                if ($q === null || PostRepository::isPublic($q, $now)) {
+                    continue;
+                }
+                $state = ($q['errors'] ?? []) !== [] ? 'ブロック中' : ($q['status'] !== 'published' ? 'draft' : '予約中（' . date('Y-m-d H:i', (int)$q['published_ts']) . '）');
+                $out[] = ['file' => $p['file'], 'slug' => $p['slug'], 'to' => $to, 'state' => $state];
+            }
+        }
+        return $out;
+    }
+
     /** 固定ページに使えない slug（ルーティングで予約しているパス・自動生成ファイル） */
     public const RESERVED_PAGE_SLUGS = [
         'posts', 'post', 'category', 'categories', 'tag', 'tags', 'tools', 'tool', 'search', 'assets',
@@ -130,6 +159,10 @@ final class Validator
             return [$ga, $ta, $a['file']] <=> [$gb, $tb, $b['file']];
         });
 
+        $allSlugs = [];
+        foreach ($posts as $p) {
+            $allSlugs[$p['slug']] = true;
+        }
         $seenSlugs = [];
         $perDayCount = [];
         $earlier = [];
@@ -237,6 +270,11 @@ final class Validator
             }
             if (count($p['h2']) < $opt['min_h2']) {
                 $warn($p, sprintf('h2 が少なめです（%d < %d）', count($p['h2']), $opt['min_h2']));
+            }
+            foreach ($p['links'] ?? [] as $to) {
+                if (!isset($allSlugs[$to])) {
+                    $warn($p, "リンク先の記事がありません：/posts/{$to}/（slug の誤り、または削除された記事）");
+                }
             }
             $text = $p['title'] . "\n" . $p['body'];
             foreach (self::EXPERIENCE_PATTERNS as $re) {

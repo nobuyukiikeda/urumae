@@ -16,7 +16,7 @@ namespace MF;
  */
 final class PostRepository
 {
-    public const INDEX_VERSION = 3;
+    public const INDEX_VERSION = 4;
     public const LIVE_PREFIX = '公開中のため表示を継続：';
 
     private Site $site;
@@ -162,6 +162,22 @@ final class PostRepository
     // ------------------------------------------------------------------
     // 読み込みと index.json
     // ------------------------------------------------------------------
+
+    /**
+     * 内部リンクの先が、この時刻に公開中か（存在しない・draft・予約中・ブロック中なら false）。
+     * 本文の表示時に Markdown::render に渡し、非公開の記事へのリンクを外す。
+     * @return callable(string):bool
+     */
+    public function linkable(int $now): callable
+    {
+        $public = [];
+        foreach ($this->all() as $p) {
+            if (self::isPublic($p, $now)) {
+                $public[$p['slug']] = true;
+            }
+        }
+        return static fn(string $slug): bool => isset($public[$slug]);
+    }
 
     /** 全記事（draft・未来日付・エラーありを含む）のメタ情報 */
     public function all(): array
@@ -379,6 +395,7 @@ final class PostRepository
             'noindex' => ($meta['noindex'] ?? false) === true,
             'h2' => array_values(array_map(static fn($h) => $h['text'], array_filter($headings, static fn($h) => $h['level'] === 2))),
             'char_count' => Markdown::charCount($body),
+            'links' => Markdown::internalLinks($body, $this->site->host()),
             'parse_error' => $error,
             'meta' => $meta,
             'body' => $body,

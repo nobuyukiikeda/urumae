@@ -57,10 +57,11 @@ $posts = $repo->rebuild();
 $pageErrors = $repo->pageErrors();
 $isLiveWarn = static fn(string $w): bool => str_starts_with($w, PostRepository::LIVE_PREFIX);
 $siteWarnings = MF\Validator::siteWarnings($site, $posts);
+$pendingLinks = MF\Validator::pendingLinks($posts, time());
 
 if (isset($opt['json'])) {
     $out = ['posts' => array_map(static fn($p) => ['file' => $p['file'], 'slug' => $p['slug'], 'status' => $p['status'],
-        'errors' => $p['errors'], 'warnings' => $p['warnings']], $posts), 'pages' => $pageErrors, 'site' => $siteWarnings];
+        'errors' => $p['errors'], 'warnings' => $p['warnings']], $posts), 'pages' => $pageErrors, 'site' => $siteWarnings, 'pending_links' => $pendingLinks];
     echo json_encode($out, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR), "\n";
 } else {
     foreach ($posts as $p) {
@@ -80,6 +81,12 @@ if (isset($opt['json'])) {
         echo "■ content/pages/{$pe['slug']}.md（固定ページ）\n";
         foreach ($pe['errors'] as $e) {
             echo "  [エラー] {$e}\n";
+        }
+    }
+    if ($pendingLinks !== [] && !isset($opt['quiet'])) {
+        echo "■ 情報：公開されるまでリンクを外して表示中（リンク先が公開されると自動でリンクになります）\n";
+        foreach ($pendingLinks as $pl) {
+            echo "  {$pl['file']} → /posts/{$pl['to']}/（{$pl['state']}）\n";
         }
     }
     if ($siteWarnings !== [] && !isset($opt['quiet'])) {
