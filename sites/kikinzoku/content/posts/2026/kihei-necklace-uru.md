@@ -5,8 +5,8 @@ description: 喜平ネックレスを売る前に、自分で確認できる3つ
 category: item
 tags: [喜平, ネックレス, 刻印, 18金]
 type: research
-status: draft
-published_at:
+status: published
+published_at: 2026-12-09T08:00:00+09:00
 updated_at:
 keyword: '喜平ネックレス 売る'
 angle: 選び方・判断基準

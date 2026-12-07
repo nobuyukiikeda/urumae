@@ -5,8 +5,8 @@ description: 金やプラチナを買取に出すときの本人確認につい�
 category: urikata
 tags: [本人確認, 宅配買取, 業者の比べ方]
 type: research
-status: draft
-published_at:
+status: published
+published_at: 2026-12-07T08:00:00+09:00
 updated_at:
 keyword: '金 買取 本人確認'
 angle: 手順

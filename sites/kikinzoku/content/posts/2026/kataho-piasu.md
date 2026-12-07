@@ -5,8 +5,8 @@ description: 片方だけになった金のピアスは、地金として売れ�
 category: item
 tags: [ピアス, 18金, 刻印, 手数料]
 type: column
-status: draft
-published_at:
+status: published
+published_at: 2026-12-08T08:00:00+09:00
 updated_at:
 keyword: '片方 ピアス 売る'
 angle: 悩み・疑問
