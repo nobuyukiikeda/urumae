@@ -1,6 +1,6 @@
 <?php
 // デプロイ本体。deploy\deploy.bat（ダブルクリック）から呼ぶ。直接実行するなら:
-//   php deploy/deploy.php [-preview] [-yes] [--config=ファイル] [--site=<slug>]
+//   php deploy/deploy.php [-preview] [-confirm] [--config=ファイル] [--site=<slug>]
 //
 // 次の順に実行する。どこかで失敗したら、そこで止まる。
 //   1. 全サイトの php tools/build-index.php <slug>（必ず実行する。省略するオプションは作らない）
@@ -9,24 +9,26 @@
 //   4. 成功したら php tools/mark-deployed.php（index.json の控えと deploy/last-deploy.txt を更新）
 //   5. 全サイトの php tools/smoke-test.php（本番の URL に実際にアクセスして確認）。失敗したら大きく警告し、終了コード 2
 // -preview：1・2 と、前回のデプロイからの変更ファイル・WinSCP の差分の表示だけを行う（同期も mark-deployed もしない）
-// -yes：同期の前の確認（y の入力）を省く
+// -confirm：同期の前に y の入力を求める（既定では確認せずに同期する。-yes は以前の名残で、指定しても何もしない）
 declare(strict_types=1);
 require dirname(__DIR__) . '/core/php_check.php';
 require dirname(__DIR__) . '/tools/_cli.php';
 
 $preview = false;
-$yes = false;
+$confirm = false;
 $opt = [];
 foreach (array_slice($argv, 1) as $a) {
     $l = strtolower($a);
     if ($l === '-preview' || $l === '--preview' || $l === '/preview') {
         $preview = true;
+    } elseif ($l === '-confirm' || $l === '--confirm') {
+        $confirm = true;
     } elseif ($l === '-yes' || $l === '--yes') {
-        $yes = true;
+        // 以前は確認を省くオプションだった。今は既定で省くので何もしない
     } elseif (preg_match('/^--([a-z-]+)=(.*)$/su', $a, $m)) {
         $opt[$m[1]] = $m[2];
     } else {
-        mf_fail("不明な引数です: {$a}\n使い方: deploy.bat [-preview] [-yes]");
+        mf_fail("不明な引数です: {$a}\n使い方: deploy.bat [-preview] [-confirm]");
     }
 }
 
@@ -129,7 +131,7 @@ if ($preview) {
     mf_step('3. WinSCP で同期');
     echo "接続先: セッション「{$session}」の {$remote}\n";
     echo "サーバーのファイルを、このフォルダの内容に合わせます（サーバーにだけあるファイルは削除されます）。\n";
-    if (!$yes) {
+    if ($confirm) {
         echo '続けるには y を入力して Enter（中止は Enter だけ）: ';
         $answer = strtolower(trim((string)fgets(STDIN)));
         if ($answer !== 'y') {

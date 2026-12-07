@@ -230,7 +230,7 @@ kikinzoku には、動作確認用のサンプル記事（slug が `sample-` で
    - 初回はすべてのファイルが「アップロード予定」として出ます
    - `REMOTE_ROOT` のフォルダがまだ無い場合は、WinSCP でサーバーに `media-factory` フォルダを作ってから実行します
 3. 一覧に問題がなければ、**`deploy\deploy.bat` をダブルクリック**
-   - 「続けるには y を入力」と出たら `y` を入力して Enter
+   - 確認なしでそのまま同期します（毎回 y で確かめたいときは `deploy\deploy.bat -confirm` をコマンドプロンプトから実行）
 4. 1-2 の公開フォルダを設定し、smoke-test（4章）を実行し直して、すべて [OK] になることを確かめる
    ```
    php tools/smoke-test.php kikinzoku --initial-url=https://アカウント名.sakura.ne.jp/media-factory

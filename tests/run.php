@@ -1136,13 +1136,13 @@ ok(in_array('test-session', $calls[0], true) && in_array('/home/acct/www/media-f
     && (bool)array_filter($calls[0], static fn($a) => str_ends_with((string)$a, 'winscp-sync.txt')), 'WinSCP にはスクリプト・セッション名・ローカルとサーバーのフォルダを渡す');
 [$code, $out, $calls] = $deploy('-yes', 1);
 ok($code === 1 && count($calls) === 1 && !is_file($snap), 'WinSCP が失敗したら、控えを更新しない');
-[$code, $out, $calls] = $deploy('-yes');
-ok(count($calls) === 1 && in_array('-criteria=time', $calls[0], true) && !in_array('-preview', $calls[0], true), '本番：WinSCP を同期モードで呼ぶ');
+[$code, $out, $calls] = $deploy('');
+ok(count($calls) === 1 && in_array('-criteria=time', $calls[0], true) && !in_array('-preview', $calls[0], true), '本番：y の入力なしで、WinSCP を同期モードで呼ぶ');
 ok($code === 2 && has($out, '5. 本番の確認（smoke-test）') && has($out, '【警告】アップロードは終わりましたが、本番の確認（smoke-test）で失敗があります'),
     'mark-deployed の後に smoke-test を実行し、失敗したら大きく警告して終了コード 2');
 ok(is_file($snap) && is_file($stamp) && strtotime(trim((string)file_get_contents($stamp))) >= time() - 60, '成功したら mark-deployed（控えと deploy/last-deploy.txt を更新）');
-[$code, $out, $calls] = $deploy('', 0);
-ok($code === 1 && $calls === [] && has($out, '中止しました'), '-yes が無いときは y の入力が無ければ同期しない');
+[$code, $out, $calls] = $deploy('-confirm', 0);
+ok($code === 1 && $calls === [] && has($out, '中止しました'), '-confirm のときは y の入力が無ければ同期しない');
 writePost($s, 'sample-oops', ['title' => '消し忘れのサンプル', 'published_at' => date('c', NOW - 86400 * 8)]);
 [$code, $out, $calls] = $deploy('-yes');
 ok($code === 1 && $calls === [] && has($out, 'サンプル記事'), 'validate --deploy で止まったら、WinSCP を呼ばない');
