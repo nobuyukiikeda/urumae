@@ -111,6 +111,55 @@ final class Validator
         return $out;
     }
 
+    /**
+     * ほかのサイトの domain へのリンク（サイト単位の警告。公開やデプロイは止めない）。
+     * サイトは売却時に1つずつ切り出すので、サイトどうしの相互リンクは原則として作らない。
+     * 記事（draft・予約を含む）・固定ページ・ツールページ・site.yml の原文から、//<domain> の形の URL を探す。
+     * @param array<string,string> $others slug => host（Sites::domains。自分のサイトが含まれていても無視する）
+     * @return list<string>
+     */
+    public static function crossSiteLinks(Site $site, array $others): array
+    {
+        $own = preg_replace('/^www\./u', '', strtolower($site->host())) ?? '';
+        $hosts = [];
+        foreach ($others as $slug => $host) {
+            if ($slug !== $site->slug && $host !== '' && $host !== $own) {
+                $hosts[$slug] = $host;
+            }
+        }
+        if ($hosts === []) {
+            return [];
+        }
+        $files = [];
+        foreach ([$site->postsDir() => 'md', $site->pagesDir() => 'md', $site->toolsDir() => 'php'] as $dir => $ext) {
+            if (!is_dir($dir)) {
+                continue;
+            }
+            $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS));
+            foreach ($it as $f) {
+                /** @var \SplFileInfo $f */
+                if ($f->isFile() && strtolower($f->getExtension()) === $ext) {
+                    $files[] = str_replace('\\', '/', $f->getPathname());
+                }
+            }
+        }
+        sort($files);
+        if (is_file($site->dir . '/site.yml')) {
+            $files[] = $site->dir . '/site.yml';
+        }
+        $out = [];
+        foreach ($files as $abs) {
+            $text = (string)file_get_contents($abs);
+            foreach ($hosts as $slug => $host) {
+                if (preg_match('#//(?:www\.)?' . preg_quote($host, '#') . '(?![a-z0-9.-])#iu', $text)) {
+                    $rel = ltrim(substr($abs, strlen($site->dir)), '/');
+                    $out[] = "ほかのサイト（{$slug}：{$host}）へのリンクがあります：{$rel}（サイトどうしの相互リンクは原則として作りません）";
+                }
+            }
+        }
+        return $out;
+    }
+
     /** 固定ページに使えない slug（ルーティングで予約しているパス・自動生成ファイル） */
     public const RESERVED_PAGE_SLUGS = [
         'posts', 'post', 'category', 'categories', 'tag', 'tags', 'tools', 'tool', 'search', 'assets',

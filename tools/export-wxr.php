@@ -1,5 +1,5 @@
 <?php
-// 使い方: php tools/export-wxr.php <slug> [--out=ファイル] [--all]
+// 使い方: php tools/export-wxr.php [slug] [--out=ファイル] [--all]
 // WordPress の「ツール → インポート → WordPress」で読める WXR 1.2 を書き出す。
 // 既定では公開中の記事と固定ページだけ。--all で draft・予約も含める（status をそのまま反映）。
 declare(strict_types=1);
@@ -10,7 +10,7 @@ use MF\Markdown;
 use MF\PostRepository;
 
 [$pos, $opt] = mf_args($argv);
-$site = mf_site($pos[0] ?? null, 'php tools/export-wxr.php <slug> [--out=file] [--all]');
+$site = mf_site($pos[0] ?? null, 'php tools/export-wxr.php [slug] [--out=file] [--all]');
 $repo = new PostRepository($site);
 $now = time();
 $repo->rebuild();

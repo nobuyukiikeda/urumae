@@ -27,6 +27,7 @@ function mf_args(array $argv): array
             $pos[] = $a;
         }
     }
+    $GLOBALS['mf_json'] = isset($opt['json']);
     return [$pos, $opt];
 }
 
@@ -36,16 +37,44 @@ function mf_fail(string $msg, int $code = 1): never
     exit($code);
 }
 
-function mf_site(?string $slug, string $usage): MF\Site
+/**
+ * 作業対象のサイトを読み込む。$slug が null・空なら .mf-site → sites/ に1つだけのサイト の順に決める（core/Sites.php）。
+ * $writes が true（ファイルを書き換えるツール）なら、最初に「対象サイト：<サイト名>（<slug>）」を表示する。
+ * 読むだけのツールでも、slug を省略したときは同じ表示を STDERR に出す（どのサイトを見ているか取り違えないように）。
+ */
+function mf_site(?string $slug, string $usage, bool $writes = false): MF\Site
 {
-    if ($slug === null || $slug === '') {
-        mf_fail("使い方: {$usage}");
-    }
     try {
-        return MF\Site::load($slug);
+        $r = MF\Sites::resolve($slug, MF_ROOT);
+        $site = MF\Site::load($r['slug']);
     } catch (Throwable $e) {
-        mf_fail($e->getMessage());
+        mf_fail($e->getMessage() . "\n使い方: {$usage}");
     }
+    if ($writes || $r['source'] !== MF\Sites::SOURCE_ARG) {
+        mf_announce($site, $r['source'], $writes && empty($GLOBALS['mf_json']) ? STDOUT : STDERR);
+    }
+    return $site;
+}
+
+/**
+ * 位置引数の先頭が slug かどうかを $hasSlug で受け取り、省略されていれば決めた slug を先頭に補う
+ * （slug の後ろにも位置引数があるツール用。以降は $pos[0] を slug として扱える）。
+ * @param list<string> $pos
+ */
+function mf_site_pos(array &$pos, bool $hasSlug, string $usage, bool $writes = false): MF\Site
+{
+    $site = mf_site($hasSlug ? $pos[0] : null, $usage, $writes);
+    if (!$hasSlug) {
+        array_unshift($pos, $site->slug);
+    }
+    return $site;
+}
+
+/** @param resource $to */
+function mf_announce(MF\Site $site, string $source = MF\Sites::SOURCE_ARG, $to = STDOUT): void
+{
+    $note = $source === MF\Sites::SOURCE_ARG ? '' : '　※ ' . MF\Sites::sourceLabel($source);
+    fwrite($to, "対象サイト：{$site->name()}（{$site->slug}）{$note}" . PHP_EOL);
 }
 
 /** Windows のコンソールでも文字化けしにくいよう UTF-8 を宣言 */

@@ -27,19 +27,22 @@ prompts/phase3_deploy.md       フェーズ3：デプロイ手順書とスクリ
 
 ## 着手前にやること
 
-- 1つ目のサイトのドメインを取得し、site.yml の `domain` を差し替える（`urumae.jp` は仮）
-- 2つ目以降のサイト用の共通ドメインを決める
+- サイトごとに独自ドメインを取得し、site.yml の `domain` に書く（共通ドメインのサブドメインは使わない。売却時にサイト単位で切り出すため）
 - site.yml の `preview_token` に、推測されにくいランダムな文字列を入れる
 
 ## 日々の運用イメージ
 
 ```
-/plan-ideas kikinzoku 20      ネタを20件ためる
-/write-articles kikinzoku 10  10本を下書きにする（不合格は draft のまま）
-/publish-plan kikinzoku       1日1本ずつ予約公開の日付を割り振る
-/deploy-prep                  検証して変更ファイルを確認
+/use-site kikinzoku           作業対象のサイトを選ぶ（切り替えるときだけ。サイトが1つだけなら不要）
+/plan-ideas 20                ネタを20件ためる
+/write-articles 10            10本を下書きにする（不合格は draft のまま）
+/publish-plan                 1日1本ずつ予約公開の日付を割り振る
+/deploy-prep                  検証して変更ファイルを確認（全サイト）
 deploy\deploy.bat             WinSCP で同期
 ```
+
+slug を省略すると、スキルもツールも「引数の slug → `.mf-site`（`/use-site` で記録。git 管理外）→ `sites/` にサイトが1つだけならそれ」の順で対象のサイトを決めます。どれでも決まらなければエラーで止まります。
+ファイルを書き換える操作（write-articles、publish-plan、schedule、remove-samples など）は、最初に「対象サイト：<サイト名>（<slug>）」と表示します。別のサイトを触るときは `/use-site <slug>` で切り替えるか、slug を指定してください（例：`/write-articles kikinzoku 3`）。
 
 ## デプロイ（フェーズ3で作成）
 
@@ -57,15 +60,17 @@ deploy\deploy.bat             WinSCP で同期
 
 | スキル | すること | 主に使うツール |
 |---|---|---|
-| `/new-site <slug> <テーマ>` | 雛形を作り、コンセプト・ペルソナ・カテゴリ・キーワード・固定ページを書く。検索数は推測せず、貼り付けてもらってから priority を調整する | new-site、build-index、validate |
-| `/plan-ideas <slug> [件数]` | 「キーワード × 切り口 × 顕在/潜在」でネタを作り、ideas.yml に追記する。切り口が尽きたら提案して止まる（keywords.yml は変えない） | ideas（coverage・add）、list-posts |
-| `/write-articles <slug> <本数>` | 調査・執筆・セルフチェック（4項目×5点）をして draft で保存する。公開はしない | ideas（start・finish）、validate |
-| `/publish-plan <slug>` | validate → schedule --dry-run → 承認 → 本実行 | validate、schedule |
+| `/use-site [slug]` | 作業対象のサイトを切り替える（.mf-site に記録）。slug なしなら現在のサイトと一覧を表示 | use-site |
+| `/new-site <slug> <テーマ>` | 雛形を作り、コンセプト・ペルソナ・カテゴリ・キーワード・固定ページを書く。サイトどうしの相互リンクは作らない。検索数は推測せず、貼り付けてもらってから priority を調整する | new-site、build-index、validate |
+| `/plan-ideas [件数]` | 「キーワード × 切り口 × 顕在/潜在」でネタを作り、ideas.yml に追記する。切り口が尽きたら提案して止まる（keywords.yml は変えない） | ideas（coverage・add）、list-posts |
+| `/write-articles <本数>` | 調査・執筆・セルフチェック（4項目×5点）をして draft で保存する。公開はしない | ideas（start・finish）、validate |
+| `/publish-plan [開始日] [時刻]` | validate → schedule --dry-run → 承認 → 本実行 | validate、schedule |
 | `/deploy-prep` | 全サイトで build-index と validate --deploy、live.json のコミット案内、変更ファイルの一覧 | build-index、validate --deploy、changed-files |
 
+plan-ideas・write-articles・publish-plan は、先頭に slug を付けるとそのサイトを対象にします（例：`/plan-ideas kikinzoku 20`）。付けなければ作業対象のサイトです。
 各スキルは SKILL.md を短くし、採点基準や書き方は別ファイル（write-articles/scoring.md、writing.md など）に分けています。
 既存記事の把握は index.json（list-posts）で行い、記事の本文は全件読み込みません。
-publish-plan と deploy-prep は、ユーザーが呼んだときだけ動きます（Claude が自動で呼びません）。
+use-site・publish-plan・deploy-prep は、ユーザーが呼んだときだけ動きます（Claude が自動で呼びません）。
 
 ---
 
@@ -149,7 +154,7 @@ php -S localhost:8080 -t sites/kikinzoku/public sites/kikinzoku/public/index.php
 | 開発 | `MF_ENV=development`。未設定なら CLI（tools/）とビルトインサーバー（php -S） | content・site.yml・live.json が更新されたら、次のアクセスで自動的に作り直す |
 | 本番 | `MF_ENV=production`。未設定なら Apache などの通常の Web サーバー | **作り直さない。** index.json が無い・壊れている・形式が古いときは、記事を表示せずに 503 を返す（fail closed） |
 
-本番サーバーでは MF_ENV を設定する必要はありません（未設定なら本番モード）。**アップロードの前に、必ずローカルで `php tools/build-index.php <slug>` を実行してください。**
+本番サーバーでは MF_ENV を設定する必要はありません（未設定なら本番モード）。**アップロードの前に、必ずローカルで `php tools/build-index.php [slug]` を実行してください。**
 
 サーバーで記事ファイルだけを直接書き換えても、index.json をアップロードし直すまで表示は変わりません。
 
@@ -157,28 +162,35 @@ php -S localhost:8080 -t sites/kikinzoku/public sites/kikinzoku/public/index.php
 
 すべて、リポジトリのルートで `php tools/<名前>.php` の形で実行します。
 
+`[slug]` は省略できます。省略すると「`.mf-site`（`php tools/use-site.php <slug>` で記録）→ `sites/` にサイトが1つだけならそれ」の順で対象を決め、どれでも決まらなければエラーで止まります。
+ファイルを書き換えるツール（build-index、schedule、remove-samples、ideas の add・set・start・finish、mark-deployed、package-site）は、最初に「対象サイト：<サイト名>（<slug>）」と表示します。読むだけのツールも、slug を省略したときは同じ表示を STDERR に出します。
+
 | コマンド | 内容 |
 |---|---|
-| `php tools/new-site.php <slug>` | `sites/_template` をコピーし、preview_token をランダムに設定する |
-| `php tools/build-index.php <slug>` | validate を実行して cache/index.json を作り直し、state/live.json を更新する（アップロード前に必ず実行） |
-| `php tools/validate.php <slug> [--json] [--quiet]` | エラーと警告を出す。エラーがあれば終了コード 1 |
-| `php tools/validate.php <slug> --deploy [--last-deployed=path]` | アップロードしてよいかを判定する（下記）。止めるべき問題があるときだけ終了コード 1 |
-| `php tools/mark-deployed.php <slug>\|--all` | アップロード成功後に、index.json を `deploy/last-deployed/<slug>.index.json` に控え、`deploy/last-deploy.txt` に日時を書く（deploy.bat が実行する） |
-| `php tools/smoke-test.php <slug> [--initial-url=URL]` | 本番の URL にアクセスし、主要ページが 200、http→https が 301 1回、初期ドメイン経由が本来のドメインへ 301、core/・site.yml などが 403/404、非公開記事が 404、広告オフ時に広告タグがないことを確かめる。失敗があれば終了コード 1（deploy.bat が実行する） |
-| `php tools/similar.php <slug> "<タイトル案>" [--min=0.3]` | 既存の記事と ideas.yml のネタから、似ているものを出す |
-| `php tools/schedule.php <slug> --start=YYYY-MM-DD --time=08:00 [--dry-run]` | 合格した draft に、1日 publish_per_day 本ずつ日付を割り振る（site.yml の launch.date の日だけ launch.count 本） |
-| `php tools/stats.php <slug> [--json]` | 公開済み・予約済み・draft の本数、月別、カテゴリ別の集計 |
-| `php tools/export-wxr.php <slug> [--out=file.xml] [--all]` | WordPress の WXR 形式で書き出す |
-| `php tools/redirect-map.php <slug> <新ドメイン> [--keep-paths]` | 移転用の 301 を .htaccess 形式で出力する |
-| `php tools/check-links.php <slug> [--timeout=10] [--cainfo=path] [--json]` | 記事（draft・予約を含む）・固定ページ・ツールページの外部リンクを HEAD（だめなら GET）で確認し、4xx/5xx・タイムアウト・接続エラー・リダイレクト先を一覧にする。問題があれば終了コード 1 |
-| `php tools/ideas.php <slug> list\|coverage\|add\|start\|finish …` | ideas.yml（記事ネタ）の追記・状態の更新。add は既存の記事・ネタとの類似を確認し、似すぎなら終了コード 2、似たものがあれば 3 で止まる。start は status=writing にして draft の雛形を作る |
-| `php tools/list-posts.php <slug> [--status=] [--category=] [--json]` | 既存記事を index.json から1行ずつ出す（本文は読まない） |
-| `php tools/remove-samples.php <slug> [--dry-run]` | サンプル記事（slug が `sample-` で始まる）を削除し、index.json と state/live.json を作り直す。残る記事・固定ページにサンプルへのリンクがあれば一覧にして終了コード 1 |
+| `php tools/use-site.php [slug] [--clear]` | 作業対象のサイトを `.mf-site`（git 管理外）に記録する。引数なしなら現在のサイトと一覧を表示、`--clear` で記録を消す |
+| `php tools/new-site.php <slug>` | `sites/_template` をコピーし、preview_token をランダムに設定する（slug は省略できない） |
+| `php tools/package-site.php [slug] [--out=フォルダ] [--zip] [--force]` | 売却用に、そのサイトだけで動くフォルダ（既定 `dist/<slug>/`。git・デプロイの対象外）を作る。core・vendor・tools・deploy・`sites/<slug>` と、そのサイト用の README（起動手順・デプロイ手順）を入れ、ほかのサイトのファイルは入れない。最後にほかのサイトの slug・ドメインが紛れていないかを調べ、あれば終了コード 1 |
+| `php tools/build-index.php [slug]` | validate を実行して cache/index.json を作り直し、state/live.json を更新する（アップロード前に必ず実行） |
+| `php tools/validate.php [slug] [--json] [--quiet]` | エラーと警告を出す。エラーがあれば終了コード 1 |
+| `php tools/validate.php [slug] --deploy [--last-deployed=path]` | アップロードしてよいかを判定する（下記）。止めるべき問題があるときだけ終了コード 1 |
+| `php tools/mark-deployed.php [slug]\|--all` | アップロード成功後に、index.json を `deploy/last-deployed/<slug>.index.json` に控え、`deploy/last-deploy.txt` に日時を書く（deploy.bat が実行する） |
+| `php tools/smoke-test.php [slug] [--initial-url=URL]` | 本番の URL にアクセスし、主要ページが 200、http→https が 301 1回、初期ドメイン経由が本来のドメインへ 301、core/・site.yml などが 403/404、非公開記事が 404、広告オフ時に広告タグがないことを確かめる。失敗があれば終了コード 1（deploy.bat が実行する） |
+| `php tools/similar.php [slug] "<タイトル案>" [--min=0.3]` | 既存の記事と ideas.yml のネタから、似ているものを出す |
+| `php tools/schedule.php [slug] --start=YYYY-MM-DD --time=08:00 [--dry-run]` | 合格した draft に、1日 publish_per_day 本ずつ日付を割り振る（site.yml の launch.date の日だけ launch.count 本） |
+| `php tools/stats.php [slug] [--json]` | 公開済み・予約済み・draft の本数、月別、カテゴリ別の集計 |
+| `php tools/export-wxr.php [slug] [--out=file.xml] [--all]` | WordPress の WXR 形式で書き出す |
+| `php tools/redirect-map.php [slug] <新ドメイン> [--keep-paths]` | 移転用の 301 を .htaccess 形式で出力する |
+| `php tools/check-links.php [slug] [--timeout=10] [--cainfo=path] [--json]` | 記事（draft・予約を含む）・固定ページ・ツールページの外部リンクを HEAD（だめなら GET）で確認し、4xx/5xx・タイムアウト・接続エラー・リダイレクト先を一覧にする。問題があれば終了コード 1 |
+| `php tools/ideas.php [slug] list\|coverage\|add\|start\|finish …` | ideas.yml（記事ネタ）の追記・状態の更新。add は既存の記事・ネタとの類似を確認し、似すぎなら終了コード 2、似たものがあれば 3 で止まる。start は status=writing にして draft の雛形を作る |
+| `php tools/list-posts.php [slug] [--status=] [--category=] [--json]` | 既存記事を index.json から1行ずつ出す（本文は読まない） |
+| `php tools/remove-samples.php [slug] [--dry-run]` | サンプル記事（slug が `sample-` で始まる）を削除し、index.json と state/live.json を作り直す。残る記事・固定ページにサンプルへのリンクがあれば一覧にして終了コード 1 |
 | `php tools/changed-files.php [--since=日時] [--json]` | 前回のデプロイ（deploy/last-deploy.txt）以降に更新された、アップロード対象のファイルを一覧にする |
 
 validate は、固定ページの slug が予約済みのパス（posts、category、tag、tools、search、sitemap、rss、feed など）と衝突していないかも確認します。衝突したページは表示されません。
 
 check-links は証明書の検証を無効にしません。PHP に CA バンドルが設定されていない環境（Windows の PHP など）では OS の証明書ストアを使います。それでも SSL エラーになる場合は、`--cainfo=` で CA バンドルのパスを指定してください。
+
+validate は、記事（draft・予約を含む）・固定ページ・ツールページ・site.yml に、`sites/` のほかのサイトの domain へのリンクがあれば「サイト全体」の警告にします（全サイトが独自ドメインで、売却時にサイト単位で切り出すため、サイトどうしの相互リンクは原則として作りません。公開やデプロイは止めません）。
 
 validate の閾値は、site.yml に任意で `validate:` を書くと変えられます（既定値は `core/Validator.php` の `DEFAULTS`）。
 
@@ -203,7 +215,7 @@ validate:
 - 固定ページの slug の衝突
 - index.json の生成に失敗した、または読めない
 - **今回のデプロイで表示されなくなる記事**：前回デプロイした index.json の控え（`deploy/last-deployed/<slug>.index.json`）では「ブロックされておらず status=published」だったのに、今回はブロックされる記事。live.json に記録される前にサーバーで表示が始まった予約記事を、編集ミスで消してしまう事故を防ぎます
-- **サンプル記事**：slug が `sample-` で始まる記事が status=published になっている（予約中・エラーでも止めます）。初回アップロードの前に `php tools/remove-samples.php <slug>` で削除してください
+- **サンプル記事**：slug が `sample-` で始まる記事が status=published になっている（予約中・エラーでも止めます）。初回アップロードの前に `php tools/remove-samples.php [slug]` で削除してください
 
 draft・予約中の記事のエラーは一覧に出すだけで、アップロードは続けます（index.json で止まっているので公開されません）。記事ファイルの削除や draft への変更で表示されなくなる記事も、一覧に出すだけです。控えは、アップロードが成功したあとに `mark-deployed` で更新します。控えがない初回は比較しません。
 
@@ -231,6 +243,9 @@ php tests/run.php
 - 日本語の見出しを壊さずに index.json を書き出すこと
 - validate --deploy（前回は表示できた記事がブロックされると止まる・draft や予約中のエラーだけなら通る）
 - 同梱の kikinzoku
+- 作業対象のサイトの決め方（引数 → .mf-site → サイトが1つだけ → エラー）、slug を省略したツールの動き、書き込むツールの「対象サイト」の表示
+- ほかのサイトの domain へのリンクの警告
+- package-site（ほかのサイトの slug・ドメインを含まないこと、切り出したフォルダだけで build-index・validate・記事の表示ができること、zip）
 
 テストは E_ALL で実行し、PHP の Deprecated・Notice・Warning が1件でも出たら失敗にします。
 
@@ -239,11 +254,11 @@ php tests/run.php
 動作確認用のサンプル記事は、slug がすべて `sample-` で始まります。本番への初回アップロードの前に削除します（published のまま残っていると validate --deploy が止めます）。
 
 ```powershell
-php tools/remove-samples.php kikinzoku --dry-run
+php tools/remove-samples.php --dry-run
 ```
 
 ```powershell
-php tools/remove-samples.php kikinzoku
+php tools/remove-samples.php
 ```
 
 削除と state/live.json の変更は git にコミットしてください。

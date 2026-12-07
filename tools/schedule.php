@@ -1,12 +1,12 @@
 <?php
-// 使い方: php tools/schedule.php <slug> --start=YYYY-MM-DD --time=08:00 [--dry-run]
+// 使い方: php tools/schedule.php [slug] --start=YYYY-MM-DD --time=08:00 [--dry-run]
 declare(strict_types=1);
 require dirname(__DIR__) . '/core/php_check.php';
 require __DIR__ . '/_cli.php';
 
 [$pos, $opt] = mf_args($argv);
-$usage = 'php tools/schedule.php <slug> --start=YYYY-MM-DD --time=08:00 [--dry-run]';
-$site = mf_site($pos[0] ?? null, $usage);
+$usage = 'php tools/schedule.php [slug] --start=YYYY-MM-DD --time=08:00 [--dry-run]';
+$site = mf_site($pos[0] ?? null, $usage, true);
 if (!is_string($opt['start'] ?? null)) {
     mf_fail("使い方: {$usage}");
 }

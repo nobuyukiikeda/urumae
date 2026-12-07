@@ -1,5 +1,5 @@
 <?php
-// 使い方: php tools/redirect-map.php <slug> <新ドメイン> [--keep-paths]
+// 使い方: php tools/redirect-map.php [slug] <新ドメイン> [--keep-paths]
 // 旧サイトの public/.htaccess の先頭に貼る 301 リダイレクトを出力する。
 // 既定：WordPress の「投稿名」パーマリンク（/%postname%/）に合わせて URL を変換する。
 //   /posts/<slug>/ → /<slug>/、/category/<slug>/ → /category/<slug>/、/tag/<名前>/ → /tag/<名前>/、固定ページはそのまま
@@ -9,7 +9,7 @@ require dirname(__DIR__) . '/core/php_check.php';
 require __DIR__ . '/_cli.php';
 
 [$pos, $opt] = mf_args($argv);
-$site = mf_site($pos[0] ?? null, 'php tools/redirect-map.php <slug> <新ドメイン> [--keep-paths]');
+$site = mf_site_pos($pos, count($pos) >= 2, 'php tools/redirect-map.php [slug] <新ドメイン> [--keep-paths]');
 $new = strtolower(trim($pos[1] ?? ''));
 $new = preg_replace('#^https?://#u', '', rtrim($new, '/')) ?? '';
 if (!preg_match('/^[a-z0-9.-]+\.[a-z]{2,}$/u', $new)) {

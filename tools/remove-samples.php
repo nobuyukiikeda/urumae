@@ -1,5 +1,5 @@
 <?php
-// 使い方: php tools/remove-samples.php <slug> [--dry-run]
+// 使い方: php tools/remove-samples.php [slug] [--dry-run]
 // サンプル記事（slug・ファイル名が sample- で始まる記事）を削除し、build-index と同じ処理で index.json と
 // state/live.json を作り直す（ファイルが無くなった記事は live.json からも消える）。
 // 本番への初回アップロードの前に実行する。サンプルが残っていると validate --deploy が止める。
@@ -9,7 +9,7 @@ require dirname(__DIR__) . '/core/php_check.php';
 require __DIR__ . '/_cli.php';
 
 [$pos, $opt] = mf_args($argv);
-$site = mf_site($pos[0] ?? null, 'php tools/remove-samples.php <slug> [--dry-run]');
+$site = mf_site($pos[0] ?? null, 'php tools/remove-samples.php [slug] [--dry-run]', true);
 $dry = isset($opt['dry-run']);
 $prefix = MF\DeployCheck::SAMPLE_PREFIX;
 

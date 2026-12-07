@@ -1,13 +1,13 @@
 <?php
 // 使い方:
-//   php tools/ideas.php <slug> list [--status=idea] [--json]
-//   php tools/ideas.php <slug> coverage            キーワードごとの記事数・ネタ数・使った切り口
-//   php tools/ideas.php <slug> add --title= --keyword= --angle= --layer=顕在|潜在 --category= --length=short|standard|long [--type=research|column] [--reader=] [--accept-similar]
-//   php tools/ideas.php <slug> set <id> [--length=short|standard|long] [--order=N|none]
+//   php tools/ideas.php [slug] list [--status=idea] [--json]
+//   php tools/ideas.php [slug] coverage            キーワードごとの記事数・ネタ数・使った切り口
+//   php tools/ideas.php [slug] add --title= --keyword= --angle= --layer=顕在|潜在 --category= --length=short|standard|long [--type=research|column] [--reader=] [--accept-similar]
+//   php tools/ideas.php [slug] set <id> [--length=short|standard|long] [--order=N|none]
 //       length：長さの目標を変える（目標に届かず short にするときなど）
 //       order：書く順・公開する順（小さいほど先。write-articles と schedule が使う）。none で外す
-//   php tools/ideas.php <slug> start <id> --slug=<記事slug>   status を writing にし、draft の雛形を作る
-//   php tools/ideas.php <slug> finish <id> --result=done|failed|idea [--reason=]
+//   php tools/ideas.php [slug] start <id> --slug=<記事slug>   status を writing にし、draft の雛形を作る
+//   php tools/ideas.php [slug] finish <id> --result=done|failed|idea [--reason=]
 // ideas.yml を直接編集せず、このツールで追記・更新する（スキルの手作業を減らすため）。
 // 終了コード: 0 成功 / 1 使い方・入力の誤り / 2 類似しすぎ（validate でエラーになる） / 3 似たものがある（要確認）
 //           / 4 short を足すと、standard・long がサイト全体の半数（site.yml の validate.standard_ratio）を下回る
@@ -16,9 +16,12 @@ require dirname(__DIR__) . '/core/php_check.php';
 require __DIR__ . '/_cli.php';
 
 [$pos, $opt] = mf_args($argv);
-$usage = 'php tools/ideas.php <slug> list|coverage|add|set|start|finish ...（先頭のコメント参照）';
+$usage = 'php tools/ideas.php [slug] list|coverage|add|set|start|finish ...（先頭のコメント参照）';
 $lengthHelp = '--length は short（1,000〜1,500字）/ standard（2,000〜3,000字）/ long（3,000字以上）です';
-$site = mf_site($pos[0] ?? null, $usage);
+// slug を省略したとき（先頭がコマンド名）は、作業対象のサイトを使う。書き換えるコマンドでは対象サイトを表示する
+$commands = ['list', 'coverage', 'add', 'set', 'start', 'finish'];
+$hasSlug = isset($pos[0]) && !in_array($pos[0], $commands, true);
+$site = mf_site_pos($pos, $hasSlug, $usage, in_array($pos[$hasSlug ? 1 : 0] ?? '', ['add', 'set', 'start', 'finish'], true));
 $cmd = $pos[1] ?? '';
 $store = new MF\Ideas($site);
 $json = isset($opt['json']);

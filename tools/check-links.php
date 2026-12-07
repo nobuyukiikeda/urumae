@@ -1,5 +1,5 @@
 <?php
-// 使い方: php tools/check-links.php <slug> [--timeout=10] [--cainfo=CAバンドルのパス] [--json]
+// 使い方: php tools/check-links.php [slug] [--timeout=10] [--cainfo=CAバンドルのパス] [--json]
 // 記事（draft・予約を含む）・固定ページ・ツールページの外部リンクに HEAD リクエストを送り（だめなら GET）、
 // 4xx/5xx・タイムアウト・接続エラー・リダイレクト先を一覧にする。問題があれば終了コード 1。
 declare(strict_types=1);
@@ -7,7 +7,7 @@ require dirname(__DIR__) . '/core/php_check.php';
 require __DIR__ . '/_cli.php';
 
 [$pos, $opt] = mf_args($argv);
-$site = mf_site($pos[0] ?? null, 'php tools/check-links.php <slug> [--timeout=10] [--json]');
+$site = mf_site($pos[0] ?? null, 'php tools/check-links.php [slug] [--timeout=10] [--json]');
 if (!function_exists('curl_init')) {
     mf_fail('PHP の curl 拡張が必要です');
 }

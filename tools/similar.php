@@ -1,5 +1,5 @@
 <?php
-// 使い方: php tools/similar.php <slug> "<タイトル案>" [--limit=10] [--min=0.3] [--json]
+// 使い方: php tools/similar.php [slug] "<タイトル案>" [--limit=10] [--min=0.3] [--json]
 // 既存の記事（draft 含む）と ideas.yml のネタから、似ているものを返す。
 // 並び順は「タイトル案の文字 bigram が相手に含まれる割合（coverage）」。jaccard は validate がエラーにする基準。
 declare(strict_types=1);
@@ -7,7 +7,7 @@ require dirname(__DIR__) . '/core/php_check.php';
 require __DIR__ . '/_cli.php';
 
 [$pos, $opt] = mf_args($argv);
-$site = mf_site($pos[0] ?? null, 'php tools/similar.php <slug> "<タイトル案>"');
+$site = mf_site_pos($pos, count($pos) >= 2, 'php tools/similar.php [slug] "<タイトル案>"');
 $title = MF\Text::trim($pos[1] ?? '');
 if ($title === '') {
     mf_fail('タイトル案を指定してください');

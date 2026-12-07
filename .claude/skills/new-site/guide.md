@@ -16,6 +16,7 @@
 
 ## 固定ページ
 - about（運営者情報）に、人が確認・監修していると読める表現は書かない
+- ほかのサイト（同じ運営者のサイトを含む）へのリンクや「姉妹サイト」の紹介は書かない（売却時にサイト単位で切り出すため）
 - 中立の立場で運営するサイトなら、about に「特定の事業者とは関係がない、中立の立場で運営している」ことを書く
 - 使える差し込み：{{site.name}} {{site.url}} {{site.domain}} {{operator.name}} {{operator.contact}}
   {{operator.related_businesses}} {{ads.policy}} {{analytics.policy}}

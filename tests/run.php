@@ -1221,6 +1221,209 @@ writePost($s, 'sample-oops', ['title' => '消し忘れのサンプル', 'publish
 [$code, $out, $calls] = $deploy('-yes');
 ok($code === 1 && $calls === [] && has($out, 'サンプル記事'), 'validate --deploy で止まったら、WinSCP を呼ばない');
 
+// ================================================================ 作業対象のサイト（slug の省略）
+group('作業対象のサイト（引数 → .mf-site → サイトが1つだけ → エラー）');
+$selRoot = $GLOBALS['tmpRoot'] . '/select-root';
+$mkSel = static function (string $slug, string $domain = '') use ($selRoot): void {
+    mkdir("{$selRoot}/sites/{$slug}", 0777, true);
+    file_put_contents("{$selRoot}/sites/{$slug}/site.yml", "slug: {$slug}\nname: サイト{$slug}\ndomain: '{$domain}'\n");
+};
+$resolveErr = static function (?string $arg) use ($selRoot): string {
+    try {
+        MF\Sites::resolve($arg, $selRoot);
+        return '';
+    } catch (RuntimeException $e) {
+        return $e->getMessage();
+    }
+};
+mkdir("{$selRoot}/sites/_template", 0777, true);
+file_put_contents("{$selRoot}/sites/_template/site.yml", "slug: __SLUG__\n");
+ok(has($resolveErr(null), 'サイトがありません'), 'サイトが無ければエラー（_template は数えない）');
+$mkSel('alpha', 'alpha-site.jp');
+ok(MF\Sites::resolve(null, $selRoot) === ['slug' => 'alpha', 'source' => 'only'], 'sites/ にサイトが1つだけなら、それを使う');
+$mkSel('beta', 'www.beta-site.jp');
+ok(has($resolveErr(null), '作業対象のサイトが決まっていません') && has($resolveErr(null), 'alpha, beta'), 'サイトが2つ以上で .mf-site が無ければ、一覧を付けてエラー');
+ok(MF\Sites::resolve('beta', $selRoot) === ['slug' => 'beta', 'source' => 'arg'], '引数の slug がいちばん優先');
+MF\Sites::remember($selRoot, 'beta');
+ok(trim((string)file_get_contents("{$selRoot}/.mf-site")) === 'beta' && MF\Sites::resolve(null, $selRoot)['source'] === 'file', '.mf-site に記録したサイトを使う');
+ok(MF\Sites::resolve('alpha', $selRoot)['slug'] === 'alpha', '.mf-site があっても、引数の slug が優先');
+rrmdir("{$selRoot}/sites/beta");
+ok(has($resolveErr(null), '.mf-site に記録したサイト「beta」がありません'), '.mf-site のサイトが消えていたら、サイトが1つでもエラー（取り違え防止）');
+ok((static function () use ($selRoot): bool {
+    try {
+        MF\Sites::remember($selRoot, 'nope');
+        return false;
+    } catch (RuntimeException) {
+        return true;
+    }
+})(), '存在しないサイトは記録しない');
+MF\Sites::forget($selRoot);
+ok(!is_file("{$selRoot}/.mf-site") && MF\Sites::resolve(null, $selRoot)['slug'] === 'alpha', 'forget で .mf-site を消す');
+$mkSel('gamma', 'test.example');
+$mkSel('delta', '127.0.0.1:9');
+ok(MF\Sites::domains($selRoot) === ['alpha' => 'alpha-site.jp'], 'domains：example・IP・未設定は除き、www. を外す');
+
+// tools/use-site.php と slug の省略（リポジトリの .mf-site を使うので、元に戻す）
+$mfSiteFile = MF_ROOT . '/.mf-site';
+$mfSiteBackup = is_file($mfSiteFile) ? (string)file_get_contents($mfSiteFile) : null;
+$restoreMfSite = static function () use ($mfSiteFile, $mfSiteBackup): void {
+    $mfSiteBackup === null ? @unlink($mfSiteFile) : file_put_contents($mfSiteFile, $mfSiteBackup);
+};
+register_shutdown_function($restoreMfSite);
+$cli = static function (string $tool, string $args = ''): array {
+    exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(MF_ROOT . '/tools/' . $tool . '.php') . ' ' . $args . ' 2>&1', $out, $code);
+    return [$code, implode("\n", $out)];
+};
+// （準備）tools/ideas.php のテストで作ったサイトを使う。site.yml の slug をフォルダ名に合わせる（表示する slug は site.yml のもの）
+file_put_contents($ideaDir . '/site.yml', preg_replace('/^slug: .*$/mu', "slug: {$ideaSlug}", (string)file_get_contents($ideaDir . '/site.yml')));
+[$code, $out] = $cli('use-site', $ideaSlug);
+ok($code === 0 && trim((string)file_get_contents($mfSiteFile)) === $ideaSlug && has($out, "（{$ideaSlug}）にしました"), 'use-site <slug> で .mf-site に記録する');
+[$code, $out] = $cli('use-site');
+ok($code === 0 && has($out, "対象サイト：テストサイト（{$ideaSlug}）") && has($out, '.mf-site で選択中') && has($out, "* {$ideaSlug}"), '引数なしの use-site は、現在のサイトと一覧を表示する');
+[$code, $out] = $cli('use-site', 'zz-no-such-site');
+ok($code === 1 && trim((string)file_get_contents($mfSiteFile)) === $ideaSlug, '存在しないサイトを指定したら、エラーで .mf-site は変えない');
+[$code, $out] = $cli('ideas', 'list');
+ok($code === 0 && has($out, "対象サイト：テストサイト（{$ideaSlug}）") && has($out, '片方だけのピアス'), 'ideas：slug を省略すると .mf-site のサイト（コマンド名は slug と取り違えない）');
+[$code, $out] = $cli('similar', escapeshellarg('喜平ネックレスを売る前に確認したい3つのこと'));
+ok($code === 0 && has($out, 'kihei-uru'), 'similar：位置引数が1つならタイトルとみなし、slug は .mf-site のサイト');
+[$code, $out] = $cli('list-posts', '--json');
+$lpJson = json_decode(substr($out, (int)strpos($out, '[')), true);
+ok($code === 0 && is_array($lpJson) && has($out, '対象サイト：'), '読むだけのツールも、省略時は対象サイトを（STDERR に）表示する');
+[$code, $out] = $cli('schedule', '--start=2030-01-01 --dry-run');
+ok($code === 0 && str_starts_with($out, "対象サイト：テストサイト（{$ideaSlug}）"), '書き込むツール（schedule）は最初に「対象サイト：<サイト名>（<slug>）」を表示する');
+[$code, $out] = $cli('schedule', 'kikinzoku --start=2030-01-01 --dry-run');
+ok(str_starts_with($out, '対象サイト：貴金属売る前に読むサイト（kikinzoku）') && !has($out, '※'), '引数の slug が .mf-site より優先（書き込むツールは引数でも表示する）');
+[$code, $out] = $cli('remove-samples', $ideaSlug . ' --dry-run');
+ok(str_starts_with($out, "対象サイト：テストサイト（{$ideaSlug}）"), 'remove-samples も対象サイトを最初に表示する');
+file_put_contents($mfSiteFile, "zz-deleted-site\n");
+[$code, $out] = $cli('stats');
+ok($code === 1 && has($out, '「zz-deleted-site」がありません'), '.mf-site のサイトが無ければ、ほかのサイトに切り替えずエラー');
+[$code, $out] = $cli('use-site', '--clear');
+ok($code === 0 && !is_file($mfSiteFile), 'use-site --clear で .mf-site を消す');
+$restoreMfSite();
+
+// ================================================================ サイトどうしの相互リンク
+group('ほかのサイトの domain へのリンクは警告（validate）');
+$s = makeSite('xsite', ['domain' => 'own-site.jp']);
+writePost($s, 'x-ok', ['title' => '自サイトと無関係な外部リンク'], "導入。[自分](https://own-site.jp/posts/a/) [外部](https://www.gov-example.jp/x)\n\n" . defaultBody('x-ok'));
+ok(MF\Validator::crossSiteLinks($s, ['own' => 'own-site.jp', 'other' => 'other-site.jp']) === [], '自サイトと無関係なドメインへのリンクは警告しない');
+writePost($s, 'x-ng', ['title' => 'ほかのサイトにリンクする記事'], "導入。[姉妹サイト](https://www.other-site.jp/posts/b/)\n\n" . defaultBody('x-ng'));
+file_put_contents($s->pagesDir() . '/about.md', "---\ntitle: 運営者情報\n---\n関連：https://other-site.jp\n");
+file_put_contents($s->pagesDir() . '/contact.md', "---\ntitle: お問い合わせ\n---\nother-site.jpeg と not-other-site.jp は別物\n");
+$xw = MF\Validator::crossSiteLinks($s, ['other' => 'other-site.jp']);
+ok(count($xw) === 2 && has(implode("\n", $xw), 'content/posts/2026/x-ng.md') && has(implode("\n", $xw), 'content/pages/about.md') && has($xw[0], 'other：other-site.jp'),
+    '記事・固定ページの //<domain>（www. 付きを含む）を、ファイルごとに警告する');
+$xsSlug = 'zz-test-xsite-' . getmypid();
+$xsDir = MF_ROOT . '/sites/' . $xsSlug;
+register_shutdown_function(static fn() => rrmdir($xsDir));
+rename(makeSite('xsite-src', ['slug' => $xsSlug, 'domain' => 'zz-xsite.jp'])->dir, $xsDir);
+writePost(new Site($xsDir), 'link-kin', ['title' => '同じ持ち主の別サイトにリンクする記事'], "導入。[別サイト](https://" . Site::load('kikinzoku')->host() . "/)\n\n" . defaultBody('link-kin'));
+[$code, $out] = $cli('validate', $xsSlug);
+ok(has($out, "■ サイト全体\n") && has($out, 'ほかのサイト（kikinzoku：' . Site::load('kikinzoku')->host() . '）へのリンクがあります：content/posts/2026/link-kin.md'), 'validate は sites/ のほかのサイトの domain へのリンクを「サイト全体」の警告にする');
+ok($code === 0, '警告だけなので終了コードは 0（公開・デプロイは止めない）');
+
+// ================================================================ 売却用の切り出し
+group('package-site（そのサイトだけのフォルダ・zip）');
+$pkSlug = 'zz-test-pkg-' . getmypid();
+$pkDir = MF_ROOT . '/sites/' . $pkSlug;
+register_shutdown_function(static fn() => rrmdir($pkDir));
+rename(makeSite('pkg-src', ['slug' => $pkSlug, 'name' => '切り出しテスト', 'domain' => 'zz-pkg-site.jp'])->dir, $pkDir);
+$s = new Site($pkDir);
+writePost($s, 'pkg-post', ['title' => '切り出す記事']);
+file_put_contents($s->pagesDir() . '/about.md', "---\ntitle: 運営者情報\n---\n{{site.name}} の運営者情報です。\n");
+(new PostRepository($s, NOW, true))->rebuild();
+ok(is_file($s->cacheDir() . '/index.json'), '（準備）コピー元には cache/index.json がある');
+$pkOut = $GLOBALS['tmpRoot'] . '/package';
+$otherSlugs = array_values(array_filter(MF\Sites::slugs(MF_ROOT), static fn($x) => $x !== $pkSlug));
+$otherHosts = array_values(array_diff_key(MF\Sites::domains(MF_ROOT), [$pkSlug => true]));
+ok(in_array('kikinzoku', $otherSlugs, true) && in_array(Site::load('kikinzoku')->host(), $otherHosts, true), '（準備）ほかのサイト（kikinzoku など）が sites/ にある');
+$pkg = static function (string $slug, string $out, string $args = '') use ($cli): array {
+    return $cli('package-site', $slug . ' --out=' . escapeshellarg($out) . ' ' . $args);
+};
+[$code, $out] = $pkg($pkSlug, $pkOut, '--zip');
+ok($code === 0 && str_starts_with($out, "対象サイト：切り出しテスト（{$pkSlug}）") && has($out, 'ほかのサイトの slug・ドメインは含まれていません'), '切り出しが成功し、最初に対象サイトを表示する');
+$pkFiles = [];
+foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($pkOut, FilesystemIterator::SKIP_DOTS)) as $f) {
+    $pkFiles[ltrim(substr(str_replace('\\', '/', $f->getPathname()), strlen(str_replace('\\', '/', $pkOut))), '/')] = (string)file_get_contents($f->getPathname());
+}
+foreach (['.htaccess', 'core/bootstrap.php', 'core/App.php', 'vendor/autoload.php', 'tools/build-index.php', 'tools/_cli.php', 'deploy/deploy.php', 'deploy/winscp-sync.txt',
+          'sites/.htaccess', "sites/{$pkSlug}/site.yml", "sites/{$pkSlug}/content/posts/2026/pkg-post.md", 'README.md'] as $need) {
+    ok(isset($pkFiles[$need]), "含む：{$need}");
+}
+$sitesIn = array_values(array_unique(array_map(static fn($p) => explode('/', $p)[1], array_filter(array_keys($pkFiles), static fn($p) => preg_match('#^sites/[^/]+/#', $p) === 1))));
+ok($sitesIn === [$pkSlug], 'sites/ の下はこのサイトだけ（_template・ほかのサイトを含まない）');
+ok(!isset($pkFiles["sites/{$pkSlug}/cache/index.json"]) && !isset($pkFiles['tools/new-site.php']) && !isset($pkFiles['tools/package-site.php'])
+    && !array_filter(array_keys($pkFiles), static fn($p) => preg_match('#^(tests|prompts|\.claude|deploy/last-deployed)/|deploy\.local\.conf|\.log$|\.mf-site$#', $p) === 1),
+    '生成物（index.json）・テスト・プロンプト・スキル・デプロイの設定と控え・new-site・package-site は含まない');
+$leaks = [];
+foreach ($pkFiles as $path => $body) {
+    if (str_starts_with($path, 'vendor/')) {
+        continue;
+    }
+    foreach ($otherSlugs as $o) {
+        if (preg_match('/(?<![a-z0-9-])' . preg_quote($o, '/') . '(?![a-z0-9-])/', $path . "\n" . $body)) {
+            $leaks[] = "{$path}: {$o}";
+        }
+    }
+    foreach ($otherHosts as $h) {
+        if (stripos($path . "\n" . $body, $h) !== false) {
+            $leaks[] = "{$path}: {$h}";
+        }
+    }
+}
+ok($leaks === [], 'ほかのサイトの slug・ドメインがどのファイル（パスと中身）にも含まれない' . ($leaks ? "\n    " . implode("\n    ", array_slice($leaks, 0, 10)) : ''));
+$readme = $pkFiles['README.md'] ?? '';
+ok(has($readme, '# 切り出しテスト') && has($readme, "php -S localhost:8080 -t sites/{$pkSlug}/public sites/{$pkSlug}/public/index.php")
+    && has($readme, 'zz-pkg-site.jp') && has($readme, "/sites/{$pkSlug}/public") && has($readme, 'deploy.local.conf') && has($readme, 'php tools/build-index.php'),
+    'README に、このサイト用の起動手順とデプロイ手順がある');
+$zip = new ZipArchive();
+$zipNames = [];
+if ($zip->open($pkOut . '.zip') === true) {
+    for ($i = 0; $i < $zip->numFiles; $i++) {
+        $zipNames[] = (string)$zip->getNameIndex($i);
+    }
+    $zipLeak = false;
+    for ($i = 0; $i < $zip->numFiles; $i++) {
+        $n = (string)$zip->getNameIndex($i);
+        $zipLeak = $zipLeak || (!str_starts_with($n, "{$pkSlug}/vendor/") && str_contains((string)$zip->getFromIndex($i), 'kikinzoku'));
+    }
+    $zip->close();
+}
+ok(in_array("{$pkSlug}/core/bootstrap.php", $zipNames, true) && in_array("{$pkSlug}/sites/{$pkSlug}/site.yml", $zipNames, true)
+    && count($zipNames) === count($pkFiles) - 1 && !($zipLeak ?? true), '--zip：同じ中身の zip（<slug>/ の下）を作り、ほかのサイトを含まない');
+// 切り出したフォルダだけで動く（slug を省略しても、サイトが1つなのでそれを使う）
+exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($pkOut . '/tools/build-index.php') . ' 2>&1', $o1, $c1);
+exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($pkOut . '/tools/validate.php') . ' 2>&1', $o2, $c2);
+ok($c1 === 0 && $c2 === 0 && is_file("{$pkOut}/sites/{$pkSlug}/cache/index.json") && has(implode("\n", $o1), 'sites/ にあるサイトが1つだけ'),
+    '切り出したフォルダで build-index・validate が slug なしで動く');
+$probe = $GLOBALS['tmpRoot'] . '/pkg-probe.php';
+file_put_contents($probe, '<?php require $argv[1] . "/core/bootstrap.php"; $app = new MF\App(new MF\Site($argv[1] . "/sites/" . $argv[2]));'
+    . ' $r = $app->handle("GET", "/posts/pkg-post/", []); echo $r->status, " ", str_contains($r->body, "切り出す記事") ? "ok" : "ng";');
+exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($probe) . ' ' . escapeshellarg($pkOut) . ' ' . $pkSlug . ' 2>&1', $o3);
+ok(trim(implode('', $o3)) === '200 ok', '切り出したフォルダのエンジンで記事ページが表示される（200）');
+[$code, $out] = $pkg($pkSlug, $pkOut);
+ok($code === 1 && has($out, '--force'), '出力先が既にあれば、--force なしでは上書きしない');
+[$code, $out] = $pkg($pkSlug, $pkOut, '--zip --force');
+ok($code === 0 && !is_file("{$pkOut}/sites/{$pkSlug}/cache/index.json"), '--force でこのツールが作ったフォルダを作り直す');
+mkdir($GLOBALS['tmpRoot'] . '/not-a-package');
+file_put_contents($GLOBALS['tmpRoot'] . '/not-a-package/keep.txt', 'x');
+[$code, $out] = $pkg($pkSlug, $GLOBALS['tmpRoot'] . '/not-a-package', '--force');
+ok($code === 1 && is_file($GLOBALS['tmpRoot'] . '/not-a-package/keep.txt'), '--force でも、このツールが作ったフォルダでなければ消さない');
+[$code, $out] = $pkg($pkSlug, MF_ROOT . '/sites/' . $pkSlug . '/out');
+ok($code === 1 && !is_dir(MF_ROOT . '/sites/' . $pkSlug . '/out'), 'リポジトリの中は dist/ の下にしか出力しない');
+// kikinzoku を切り出したときも、テスト用のほかのサイトが混ざらない
+$pkOut2 = $GLOBALS['tmpRoot'] . '/package-kin';
+[$code, $out] = $pkg('kikinzoku', $pkOut2);
+$kinLeak = [];
+foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($pkOut2, FilesystemIterator::SKIP_DOTS)) as $f) {
+    $body = str_replace('\\', '/', $f->getPathname()) . "\n" . file_get_contents($f->getPathname());
+    if (str_contains($body, 'zz-test-') || str_contains($body, 'zz-pkg-site.jp') || str_contains($body, 'zz-xsite.jp')) {
+        $kinLeak[] = $f->getPathname();
+    }
+}
+ok($code === 0 && is_file("{$pkOut2}/sites/kikinzoku/site.yml") && is_file("{$pkOut2}/sites/kikinzoku/public/index.php") && is_file("{$pkOut2}/sites/kikinzoku/public/.htaccess")
+    && is_file("{$pkOut2}/sites/kikinzoku/cache/.htaccess") && !is_file("{$pkOut2}/sites/kikinzoku/cache/index.json") && $kinLeak === [], 'kikinzoku を切り出しても、ほかのサイト（テスト用）を含まない' . ($kinLeak ? "\n    " . implode("\n    ", array_slice($kinLeak, 0, 5)) : ''));
+
 // ================================================================ 17. PHP の警告
 group('PHP の Deprecated・Notice・Warning（E_ALL）');
 ok($GLOBALS['mf_php_errors'] === [], 'テスト全体で PHP の警告が0件' . ($GLOBALS['mf_php_errors'] ? "\n    " . implode("\n    ", array_unique($GLOBALS['mf_php_errors'])) : ''));

@@ -1,13 +1,20 @@
 ---
 name: write-articles
-description: ideas.yml のネタから記事を調査・執筆し、セルフチェックで採点して draft として保存する。「write-articles <slug> <本数>」で使う。公開（published）にはしない。
-argument-hint: <slug> <本数>
+description: ideas.yml のネタから記事を調査・執筆し、セルフチェックで採点して draft として保存する。「write-articles <本数>」で使う（slug を省略すると作業対象のサイト。「write-articles <slug> <本数>」も可）。公開（published）にはしない。
+argument-hint: [slug] <本数>
 ---
 
-# write-articles <slug> <本数>
+# write-articles [slug] <本数>
 
 ネタの状態管理・雛形・類似チェック・検証は tools に任せる。あなたは調査と執筆と採点だけを行う。
 **記事は必ず status: draft のまま保存する。published にしない・published_at を入れない**（公開は publish-plan で行う）。
+
+## 対象サイト（最初に必ず）
+- 引数が数字1つだけなら本数。slug は省略されている
+- slug が指定されたら、そのサイトを使う（.mf-site は変えない。`use-site <slug>` は実行しない）
+- slug が無ければ `php tools/use-site.php` を実行して対象を確かめる
+  （.mf-site → sites/ にサイトが1つだけならそれ。決まらなければ出力の一覧を見せて、どのサイトか聞いて止まる）
+- **作業を始める前に「対象サイト：<サイト名>（<slug>）」と表示する**。以下の `<slug>` は、ここで確かめた slug をそのまま渡す
 
 ## 読むもの（これ以外は読まない。既存記事の本文は全件読まない）
 - `sites/<slug>/site.yml` の concept、personas、neutrality_rules、style、research_categories、ymyl、categories、quality_threshold

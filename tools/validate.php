@@ -1,5 +1,5 @@
 <?php
-// 使い方: php tools/validate.php <slug> [--json] [--quiet]
+// 使い方: php tools/validate.php [slug] [--json] [--quiet]
 // エラーがあれば終了コード 1。エラーのある未公開記事は公開されない。
 // 公開済みの記事に見つかったエラーは、表示を続けたまま「公開中のため表示を継続」の警告として出す（--quiet でも出す）。
 declare(strict_types=1);
@@ -9,7 +9,7 @@ require __DIR__ . '/_cli.php';
 use MF\PostRepository;
 
 [$pos, $opt] = mf_args($argv);
-$site = mf_site($pos[0] ?? null, 'php tools/validate.php <slug> [--json] [--quiet] [--deploy]');
+$site = mf_site($pos[0] ?? null, 'php tools/validate.php [slug] [--json] [--quiet] [--deploy]');
 
 // ---- --deploy：アップロードしてよいかの判定（core/DeployCheck.php）----
 if (isset($opt['deploy'])) {
@@ -56,7 +56,8 @@ $repo = new PostRepository($site);
 $posts = $repo->rebuild();
 $pageErrors = $repo->pageErrors();
 $isLiveWarn = static fn(string $w): bool => str_starts_with($w, PostRepository::LIVE_PREFIX);
-$siteWarnings = MF\Validator::siteWarnings($site, $posts);
+$siteWarnings = array_merge(MF\Validator::siteWarnings($site, $posts),
+    MF\Validator::crossSiteLinks($site, MF\Sites::domains(MF_ROOT)));
 $pendingLinks = MF\Validator::pendingLinks($posts, time());
 
 if (isset($opt['json'])) {

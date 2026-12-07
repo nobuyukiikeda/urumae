@@ -7,7 +7,7 @@
 # ローカル → サーバーの一方向の同期。サーバーにだけあるファイルは削除する（-delete）。
 # 除外したファイル・フォルダは、アップロードも削除もしない。
 #   サーバーにだけ置かれるもの（.well-known/ = SSL 証明書の発行・更新用、google*.html = Search Console の確認用ファイル）も除外して、消さないようにする
-#   .git/ .claude/ deploy/ docs/ prompts/ tests/ と sites/_template/、ideas.yml、keywords.yml、
+#   .git/ .claude/ deploy/ docs/ prompts/ tests/ dist/ と sites/_template/、ideas.yml、keywords.yml、.mf-site、
 #   cache/ の中身のうち index.json と .htaccess 以外（*.tmp、.gitkeep）、OS やエディタのファイル
 # sites/<slug>/cache/index.json と sites/<slug>/state/live.json はアップロードする（公開判定の結果。サーバーでは判定し直さない）
 # パーミッション：ファイル 604。ディレクトリには実行権が付いて 705 になる（初回の後に SSH で確認する。手順書の 3 章）
@@ -15,6 +15,6 @@
 option batch abort
 option confirm off
 open "%1%"
-synchronize remote -delete %4% -permissions=604 -filemask="|.git/; .claude/; deploy/; docs/; prompts/; tests/; _template/; .gitignore; .gitattributes; ideas.yml; keywords.yml; *.tmp; .gitkeep; *.bak; *.swp; *~; Thumbs.db; desktop.ini; .DS_Store; .idea/; .vscode/; .well-known/; google*.html" "%2%" "%3%"
+synchronize remote -delete %4% -permissions=604 -filemask="|.git/; .claude/; deploy/; docs/; prompts/; tests/; _template/; .gitignore; .gitattributes; ideas.yml; keywords.yml; *.tmp; .gitkeep; *.bak; *.swp; *~; Thumbs.db; desktop.ini; .DS_Store; .idea/; .vscode/; .well-known/; google*.html; .mf-site; dist/" "%2%" "%3%"
 close
 exit

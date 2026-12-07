@@ -1,12 +1,19 @@
 ---
 name: plan-ideas
-description: サイトの記事ネタを「キーワード × 切り口 × 顕在/潜在」で作り、既存の記事・ネタとの重複を確認して ideas.yml に追記する。「plan-ideas <slug> [件数]」で使う。
-argument-hint: <slug> [件数（省略時 10）]
+description: サイトの記事ネタを「キーワード × 切り口 × 顕在/潜在」で作り、既存の記事・ネタとの重複を確認して ideas.yml に追記する。「plan-ideas [件数]」で使う（slug を省略すると作業対象のサイト。「plan-ideas <slug> [件数]」も可）。
+argument-hint: [slug] [件数（省略時 10）]
 ---
 
-# plan-ideas <slug> [件数]
+# plan-ideas [slug] [件数]
 
 重複チェックと ideas.yml への書き込みは `tools/ideas.php` に任せる。あなたはタイトル案を考えるだけ。
+
+## 対象サイト（最初に必ず）
+- 引数が数字1つだけなら件数。slug は省略されている
+- slug が指定されたら、そのサイトを使う（.mf-site は変えない。`use-site <slug>` は実行しない）
+- slug が無ければ `php tools/use-site.php` を実行して対象を確かめる
+  （.mf-site → sites/ にサイトが1つだけならそれ。決まらなければ出力の一覧を見せて、どのサイトか聞いて止まる）
+- **作業を始める前に「対象サイト：<サイト名>（<slug>）」と表示する**。以下の `<slug>` は、ここで確かめた slug をそのまま渡す
 
 ## 読むもの（これ以外は読まない。記事の本文は開かない）
 - `sites/<slug>/site.yml` の concept、personas、neutrality_rules、categories、research_categories

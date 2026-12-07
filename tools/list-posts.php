@@ -1,5 +1,5 @@
 <?php
-// 使い方: php tools/list-posts.php <slug> [--status=published|draft] [--category=] [--json]
+// 使い方: php tools/list-posts.php [slug] [--status=published|draft] [--category=] [--json]
 // 既存記事を index.json から1行ずつ出す（本文は読まない）。スキルが既存記事を把握するときに使う。
 // 表示: 状態（公開中／予約／draft／エラー）、カテゴリ、slug、キーワード、切り口、タイトル、タグ
 declare(strict_types=1);
@@ -7,7 +7,7 @@ require dirname(__DIR__) . '/core/php_check.php';
 require __DIR__ . '/_cli.php';
 
 [$pos, $opt] = mf_args($argv);
-$site = mf_site($pos[0] ?? null, 'php tools/list-posts.php <slug> [--status=] [--category=] [--json]');
+$site = mf_site($pos[0] ?? null, 'php tools/list-posts.php [slug] [--status=] [--category=] [--json]');
 $repo = new MF\PostRepository($site);
 $now = time();
 $rows = [];

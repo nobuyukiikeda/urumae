@@ -28,7 +28,7 @@
    ├─ kikinzoku/
    │  ├─ public/        ← kin-urumae.com の公開フォルダ（/media-factory/sites/kikinzoku/public）
    │  ├─ site.yml  content/  cache/  state/     ← Web からは見えない
-   └─ 2つ目のサイト/public/  ← サブドメインの公開フォルダ
+   └─ 2つ目のサイト/public/  ← そのサイトの独自ドメインの公開フォルダ
 ```
 
 注意：www の下にあるので、**初期ドメイン（`アカウント名.sakura.ne.jp`）からは `core/` や `site.yml` の URL を作れてしまいます**。
@@ -45,16 +45,13 @@
 
 **独自ドメイン（kikinzoku 用の kin-urumae.com など）**
 
+全サイトを独自ドメインにします（共通ドメインのサブドメインは使いません。サイト単位で売却・移管できるようにするため）。サイトを増やすたびに、次の手順でドメインを追加します。
+
 1. 「ドメイン/SSL」→『ドメイン/SSL』→『ドメイン新規追加』
 2. さくらで取得したドメインなら「さくらインターネットで取得の独自ドメインを使う」で選んで『追加』
    （他社で取得したドメインは、同じ画面の他社ドメインの項目から追加し、ドメイン側の DNS をさくらに向けます）
 3. 反映まで数時間かかることがあります
-
-**共通ドメインのサブドメイン（検証用サイト）**
-
-1. 『ドメイン新規追加』で、追加済みの独自ドメインに対して任意の文字列を入れ、「サブドメインを指定する」にチェックして『追加』
-   （公式：<https://help.sakura.ad.jp/domain/2145/>）
-2. さくらのサブドメイン（〜.sakura.ne.jp など）は無料 SSL の対象外なので使いません
+4. さくらのサブドメイン（〜.sakura.ne.jp など）は無料 SSL の対象外なので使いません
 
 **公開フォルダ（ドキュメントルート）の設定**（公式：<https://help.sakura.ad.jp/domain/2149/>）
 
@@ -469,6 +466,16 @@ php tools/smoke-test.php kikinzoku --initial-url=https://アカウント名.saku
 - `php tools/stats.php <slug>`：公開済み・予約済み・draft の本数、月別の公開数、カテゴリ別の本数
 - `php tools/export-wxr.php <slug> --out=<slug>.xml`：WordPress に取り込める WXR 形式（`--all` で draft も含める）
 - Search Console（検索パフォーマンス）と GA4 の推移
+
+サイト一式（このキットのまま引き継ぐ場合）：
+
+```
+php tools/package-site.php <slug> --zip
+```
+
+`dist/<slug>/` と `dist/<slug>.zip` ができます。core・vendor・tools・deploy と `sites/<slug>/` だけが入り、ほかのサイトのファイルは入りません
+（最後に、ほかのサイトの slug・ドメインが紛れていないかを自動で調べます）。中の README.md に、そのサイト用の起動手順とさくらへのデプロイ手順があります。
+渡す前に、展開したフォルダで `php tools/build-index.php` と `php -S …`（README のとおり）を実行し、表示できることを確かめてください。
 
 あわせて `docs/SPEC.md` の「11. 売却時の引き継ぎ事項」を確認します。
 - 買い手が事業者（買取業者など）の場合、引き渡し後は「事業者自身の表示」になるので、中立性をうたう表現（tagline、運営者情報、

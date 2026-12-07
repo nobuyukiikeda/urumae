@@ -1,12 +1,12 @@
 <?php
-// 使い方: php tools/stats.php <slug> [--json]
+// 使い方: php tools/stats.php [slug] [--json]
 // 公開済み・予約済み・draft の本数、月別の公開数、カテゴリ別の本数
 declare(strict_types=1);
 require dirname(__DIR__) . '/core/php_check.php';
 require __DIR__ . '/_cli.php';
 
 [$pos, $opt] = mf_args($argv);
-$site = mf_site($pos[0] ?? null, 'php tools/stats.php <slug> [--json]');
+$site = mf_site($pos[0] ?? null, 'php tools/stats.php [slug] [--json]');
 $posts = (new MF\PostRepository($site))->rebuild();
 $now = time();
 

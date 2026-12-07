@@ -38,3 +38,7 @@ ehthumbs.db
 .vscode/
 *.code-workspace
 *.bak
+
+# ---- 作業対象のサイト（tools/use-site.php。PC ごとの設定）と、売却用の切り出し（tools/package-site.php）----
+.mf-site
+dist/

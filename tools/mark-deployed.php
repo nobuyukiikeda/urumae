@@ -1,5 +1,5 @@
 <?php
-// 使い方: php tools/mark-deployed.php <slug> [<slug> ...] | --all
+// 使い方: php tools/mark-deployed.php [slug ...] | --all
 // アップロードが成功した後に deploy.bat が呼ぶ。各サイトの cache/index.json を
 // deploy/last-deployed/<slug>.index.json にコピーし、次回の validate --deploy の比較に使う。
 declare(strict_types=1);
@@ -14,8 +14,15 @@ if (isset($opt['all'])) {
         static fn($s) => $s !== '_template' && is_file(MF_ROOT . "/sites/{$s}/site.yml")
     ));
 }
+if ($slugs === [] && !isset($opt['all'])) {
+    try {
+        $slugs = [MF\Sites::resolve(null, MF_ROOT)['slug']]; // 省略時は作業対象のサイト
+    } catch (RuntimeException $e) {
+        mf_fail($e->getMessage() . "\n使い方: php tools/mark-deployed.php [slug ...] | --all");
+    }
+}
 if ($slugs === []) {
-    mf_fail('使い方: php tools/mark-deployed.php <slug> [<slug> ...] | --all');
+    mf_fail('使い方: php tools/mark-deployed.php [slug ...] | --all');
 }
 $dir = MF_ROOT . '/deploy/last-deployed';
 if (!is_dir($dir) && !mkdir($dir, 0755, true)) {
@@ -23,7 +30,7 @@ if (!is_dir($dir) && !mkdir($dir, 0755, true)) {
 }
 $failed = 0;
 foreach ($slugs as $slug) {
-    $site = mf_site($slug, 'php tools/mark-deployed.php <slug>');
+    $site = mf_site($slug, 'php tools/mark-deployed.php [slug ...] | --all', true);
     $src = $site->cacheDir() . '/index.json';
     $dst = MF\DeployCheck::lastDeployedPath($site);
     if (!is_file($src) || !copy($src, $dst)) {

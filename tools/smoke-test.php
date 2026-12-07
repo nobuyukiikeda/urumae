@@ -1,5 +1,5 @@
 <?php
-// 使い方: php tools/smoke-test.php <slug> [--initial-url=https://アカウント名.sakura.ne.jp/media-factory] [--timeout=10] [--cainfo=CAバンドル] [--json]
+// 使い方: php tools/smoke-test.php [slug] [--initial-url=https://アカウント名.sakura.ne.jp/media-factory] [--timeout=10] [--cainfo=CAバンドル] [--json]
 // 本番の URL（site.yml の domain）に実際にリクエストを送り、公開後の状態を確かめる（core/SmokeTest.php）。
 //  - https のトップ・記事・カテゴリ・タグ・検索・ツール・sitemap.xml・robots.txt が 200
 //  - http は https へ 301 が1回だけ（ループしない）
@@ -14,7 +14,7 @@ require dirname(__DIR__) . '/core/php_check.php';
 require __DIR__ . '/_cli.php';
 
 [$pos, $opt] = mf_args($argv);
-$site = mf_site($pos[0] ?? null, 'php tools/smoke-test.php <slug> [--initial-url=URL] [--timeout=10] [--cainfo=path] [--json]');
+$site = mf_site($pos[0] ?? null, 'php tools/smoke-test.php [slug] [--initial-url=URL] [--timeout=10] [--cainfo=path] [--json]');
 if (!function_exists('curl_init')) {
     mf_fail('PHP の curl 拡張が必要です（php.ini で extension=curl を有効にしてください）');
 }
