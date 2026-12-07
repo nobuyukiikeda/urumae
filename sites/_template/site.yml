@@ -42,3 +42,7 @@ theme:
 
 tools: []                  # - { slug: , name: , spec: }  → content/tools/<slug>.php
 style: []
+# validate:                # 任意。閾値を変えるときだけ書く（既定値は core/Validator.php の DEFAULTS）
+#   min_chars: 1000        # 記事単位：本文がこれ未満で「短すぎる」警告
+#   standard_chars: 2000   # サイト単位：これ以上の字数を standard 以上として数える
+#   standard_ratio: 0.5    # サイト単位：公開済み＋予約中のうち standard 以上がこの割合未満で警告

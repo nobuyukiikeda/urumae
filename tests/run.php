@@ -280,7 +280,7 @@ ok(has($errs('missing-req'), '必須項目 description'), '必須項目の欠け
 ok(has($errs('bad-category'), 'category が site.yml に定義されていません'), '未定義カテゴリ → エラー');
 $dupe = array_values(array_filter($repo->all(), static fn($p) => $p['file'] === 'content/posts/2027/base-article.md'))[0];
 ok(has(implode("\n", $dupe['errors']), 'slug が重複'), 'slug の重複 → エラー');
-ok(has($warns('base-article'), '本文が短め'), '本文が短い → 警告');
+ok(has($warns('base-article'), '本文が短すぎます'), '本文が 1,000字未満 → 「短すぎる」警告');
 ok(!isset($all['same-day-2']) || !PostRepository::isPublic($all['same-day-2'], $day + 7200), 'validate エラーの記事は公開日を過ぎても非公開');
 
 // CLI の終了コード
@@ -751,11 +751,11 @@ $jp = static fn(int $n): string => str_repeat('金', $n); // 1文字 = 3バイ�
 ok(MF\Markdown::charCount("## 見出し\n\n" . $jp(1000)) === 1003, '本文の文字数は文字単位（「金」×1000＋見出し3文字＝1003字。バイト数なら3009）');
 ok(MF\Markdown::charCount("絵文字🙂と　全角スペース") === 11, '4バイト文字（絵文字）も1文字、全角スペースも1文字');
 $s = makeSite('jpcount');
-writePost($s, 'just-2000', ['title' => 'ちょうど二千字の記事'], "## 一の章\n\n" . $jp(1990) . "\n\n## 二の章\n\nあ\n\n## 三の章\n\n"); // 見出し9字＋本文1991字
-writePost($s, 'under-2000', ['title' => '千九百九十九字の記事', 'published_at' => date('c', NOW - 86400 * 4)], "## 一の章\n\n" . $jp(1989) . "\n\n## 二の章\n\nあ\n\n## 三の章\n\n");
+writePost($s, 'just-1000', ['title' => 'ちょうど千字の記事'], "## 一の章\n\n" . $jp(990) . "\n\n## 二の章\n\nあ\n\n## 三の章\n\n"); // 見出し9字＋本文991字
+writePost($s, 'under-1000', ['title' => '九百九十九字の記事', 'published_at' => date('c', NOW - 86400 * 4)], "## 一の章\n\n" . $jp(989) . "\n\n## 二の章\n\nあ\n\n## 三の章\n\n");
 $idx = bySlug((new PostRepository($s, NOW))->rebuild());
-ok($idx['just-2000']['char_count'] === 2000 && !has(implode('', $idx['just-2000']['warnings']), '本文が短め'), 'validate：日本語2,000字ちょうどは下限を満たす');
-ok($idx['under-2000']['char_count'] === 1999 && has(implode('', $idx['under-2000']['warnings']), '1999字 < 2000字'), 'validate：日本語1,999字は「短め」の警告（バイト数なら約6,000で警告が出ない）');
+ok($idx['just-1000']['char_count'] === 1000 && !has(implode('', $idx['just-1000']['warnings']), '本文が短すぎ'), 'validate：日本語1,000字ちょうどは下限を満たす');
+ok($idx['under-1000']['char_count'] === 999 && has(implode('', $idx['under-1000']['warnings']), '999字 < 1,000字'), 'validate：日本語999字は「短すぎる」の警告（バイト数なら約3,000で警告が出ない）');
 $s = makeSite('jpads', ['ads' => ['mode' => 'minimal', 'adsense_client' => 'ca-pub-1234567890']]);
 writePost($s, 'jp-1500', ['title' => '千五百字の記事'], "## 前半の話\n\n" . $jp(750) . "\n\n## 後半の話\n\n" . $jp(744) . "\n\n## 結び\n\n");
 writePost($s, 'jp-4001', ['title' => '四千一字の記事', 'published_at' => date('c', NOW - 86400 * 4)], "## 前半の話題\n\n" . $jp(2000) . "\n\n## 後半の話題\n\n" . $jp(1995) . "\n\n## 結びの言葉\n\n");
@@ -831,19 +831,27 @@ $ideasCli = static function (string $args) use ($ideaSlug): array {
     exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(MF_ROOT . '/tools/ideas.php') . ' ' . $ideaSlug . ' ' . $args . ' 2>&1', $out, $code);
     return [$code, implode("\n", $out)];
 };
-[$code, $out] = $ideasCli('add --title="片方だけのピアスは売れる？買取の可否と出し方" --keyword="片方 ピアス 売る" --angle=悩み・疑問 --layer=潜在 --category=item');
+[$code, $out] = $ideasCli('add --title="片方だけのピアスは売れる？買取の可否と出し方" --keyword="片方 ピアス 売る" --angle=悩み・疑問 --layer=潜在 --category=item --length=standard');
 ok($code === 0 && has($out, '#1'), 'add でネタを追加できる（#1）');
-[$code, $out] = $ideasCli('add --title="喜平ネックレスを売る前に確認したい3つのこと" --keyword="喜平ネックレス 売る" --angle=手順 --layer=顕在 --category=item');
+[$code, $out] = $ideasCli('add --title="喜平ネックレスを売る前に確認したい3つのこと" --keyword="喜平ネックレス 売る" --angle=手順 --layer=顕在 --category=item --length=standard');
 ok($code === 2, '既存記事と同じタイトルは追加しない（終了コード 2）');
-[$code, $out] = $ideasCli('add --title="喜平ネックレスを売る前に確認したいこと" --keyword="喜平ネックレス 売る" --angle=比較 --layer=顕在 --category=item');
+[$code, $out] = $ideasCli('add --title="喜平ネックレスを売る前に確認したいこと" --keyword="喜平ネックレス 売る" --angle=比較 --layer=顕在 --category=item --length=standard');
 ok($code === 2 || $code === 3, '既存記事に近いタイトルは追加せず止まる（終了コード 2 か 3）');
-[$code, $out] = $ideasCli('add --title="金を売ったら税金はかかる？" --keyword="金 売却 税金" --angle=比較 --layer=顕在 --category=zeikin --type=column');
+[$code, $out] = $ideasCli('add --title="金を売ったら税金はかかる？" --keyword="金 売却 税金" --angle=比較 --layer=顕在 --category=zeikin --type=column --length=standard');
 ok($code === 0 && has($out, 'research'), 'research 扱いのカテゴリは type が research になる');
-[$code, $out] = $ideasCli('add --title="プラチナの相場の見方" --keyword="プラチナ 相場" --angle=比較 --layer=顕在 --category=item');
+[$code, $out] = $ideasCli('add --title="プラチナの相場の見方" --keyword="プラチナ 相場" --angle=比較 --layer=顕在 --category=item --length=standard');
 ok($code === 1 && has($out, 'keywords.yml にありません'), 'keywords.yml にないキーワードは追加しない（keywords.yml は変えない）');
 $ideasList = (new MF\Ideas($s))->load();
 ok(count($ideasList) === 2 && $ideasList[1]['type'] === 'research' && $ideasList[1]['status'] === 'idea', 'ideas.yml に2件、status=idea で保存される');
 ok(str_starts_with((string)file_get_contents($ideaDir . '/ideas.yml'), "# テスト用のコメント\n"), 'ideas.yml の先頭のコメントを残す');
+[$code, $out] = $ideasCli('add --title="金の指輪のサイズ直し跡は査定に影響する？" --keyword="片方 ピアス 売る" --angle=手順 --layer=潜在 --category=item');
+ok($code === 1 && has($out, '--length'), 'length を指定しないネタは追加しない');
+[$code, $out] = $ideasCli('add --title="小さなプラチナのチャームの扱い方" --keyword="片方 ピアス 売る" --angle=手順 --layer=潜在 --category=item --length=short');
+ok($code === 0 && has($out, '2 / 4'), 'short を足しても半数以上を保てるなら追加し、配分を表示する（standard・long 2 / 4）');
+[$code, $out] = $ideasCli('add --title="ばらばらのチェーン部品を手放すときの考え方" --keyword="片方 ピアス 売る" --angle=比較 --layer=潜在 --category=item --length=short');
+ok($code === 4, 'short を足すと standard・long が半数を下回るなら追加しない（終了コード 4）');
+[$code, $out] = $ideasCli('set 3 --length=long');
+ok($code === 0 && ((new MF\Ideas($s))->load()[2]['length'] ?? '') === 'long', 'set で length を変えられる');
 [$code, $out] = $ideasCli('start 1 --slug=kihei-uru');
 ok($code === 1 && has($out, '既に使われています'), '既存記事の slug では着手できない');
 [$code, $out] = $ideasCli('start 1 --slug=kataho-piasu');
@@ -853,6 +861,7 @@ $draft = bySlug($draft)['kataho-piasu'] ?? null;
 ok($draft !== null && $draft['status'] === 'draft' && $draft['keyword'] === '片方 ピアス 売る', '雛形は status=draft で keyword を引き継ぐ');
 $skel = (string)file_get_contents($s->postsDir() . '/' . date('Y') . '/kataho-piasu.md');
 ok(has($skel, "tags: []\n") && has($skel, "sources: []\n") && has($skel, "published_at:\n"), '雛形の空の項目は tags: [] / published_at: の形で書く');
+ok(has($skel, "length: standard\n"), '雛形にネタの length を書く');
 ok(((new MF\Ideas($s))->load()[0]['status'] ?? '') === 'writing', 'ideas.yml の status が writing になる');
 [$code, $out] = $ideasCli('finish 2 --result=failed');
 ok($code === 1, 'failed にするときは理由が必要');
@@ -867,6 +876,33 @@ foreach ((new MF\Ideas($s))->coverage() as $r) {
 ok($cov['喜平ネックレス 売る']['posts'] === 1 && ($cov['片方 ピアス 売る']['ideas']['done'] ?? 0) === 1, 'coverage でキーワードごとの記事数・ネタ数を数える');
 exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(MF_ROOT . '/tools/list-posts.php') . ' ' . $ideaSlug . ' 2>&1', $lp);
 ok(has(implode("\n", $lp), 'kihei-uru') && has(implode("\n", $lp), 'kataho-piasu'), 'list-posts で既存記事を1行ずつ出す');
+
+group('サイト全体の字数の配分（警告のみ）');
+$s = makeSite('lenratio');
+$longBody = static fn(string $k): string => "## {$k}の一\n\n" . str_repeat('金', 2100) . "\n\n## {$k}の二\n\n本文\n\n## {$k}の三\n\n本文\n";
+writePost($s, 'long-one', ['title' => '長い記事の例', 'published_at' => date('c', NOW - 86400 * 5)], $longBody('甲'));
+writePost($s, 'short-one', ['title' => '短い記事の例その一', 'published_at' => date('c', NOW - 86400 * 4)]);
+$siteW = static fn(Site $site): array => MF\Validator::siteWarnings($site, (new PostRepository($site, NOW))->rebuild());
+ok($siteW($s) === [], '2,000字以上が半数（1 / 2）なら警告しない');
+writePost($s, 'short-future', ['title' => '予約中の短い記事', 'published_at' => date('c', NOW + 86400 * 2)]);
+writePost($s, 'short-draft', ['title' => '下書きの短い記事', 'status' => 'draft', 'published_at' => null]);
+$w = $siteW($s);
+ok(count($w) === 1 && has($w[0], '3 本のうち、2,000字以上の記事が 1 本'), '予約中を含めて半数未満なら警告する（draft は数えない）');
+$idx = bySlug((new PostRepository($s, NOW))->rebuild());
+ok(PostRepository::isPublic($idx['short-one'], NOW) && $idx['short-one']['errors'] === [], 'サイト全体の警告があっても記事は公開のまま（警告のみ）');
+$s = makeSite('lenratio2', ['validate' => ['standard_ratio' => 0.3, 'min_chars' => 5]]);
+writePost($s, 'long-two', ['title' => '長い記事の例その二', 'published_at' => date('c', NOW - 86400 * 5)], $longBody('乙'));
+writePost($s, 'short-two', ['title' => '短い記事の例その二', 'published_at' => date('c', NOW - 86400 * 4)]);
+writePost($s, 'short-three', ['title' => '短い記事の例その三', 'published_at' => date('c', NOW - 86400 * 3)]);
+$idx = bySlug((new PostRepository($s, NOW))->rebuild());
+ok($siteW($s) === [], 'site.yml の validate.standard_ratio で割合を変えられる（0.3 なら 1 / 3 で警告しない）');
+ok(!has(implode('', $idx['short-two']['warnings']), '短すぎ'), 'site.yml の validate.min_chars で「短すぎる」の字数を変えられる');
+$s = makeSite('lenratio3', ['validate' => ['standard_chars' => 100]]);
+writePost($s, 'mid-one', ['title' => '中くらいの記事', 'published_at' => date('c', NOW - 86400 * 5)], "## 見出しA\n\n" . str_repeat('銀', 150) . "\n\n## 見出しB\n\n本文\n\n## 見出しC\n\n本文\n");
+writePost($s, 'short-four', ['title' => '短い記事の例その四', 'published_at' => date('c', NOW - 86400 * 4)]);
+ok($siteW($s) === [], 'site.yml の validate.standard_chars で「長い記事」の字数を変えられる');
+exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(MF_ROOT . '/tools/validate.php') . ' kikinzoku --deploy 2>&1', $dOut, $dCode);
+ok($dCode === 0, 'kikinzoku はサイト全体の字数の警告があっても validate --deploy は通る');
 
 // ================================================================ 17. PHP の警告
 group('PHP の Deprecated・Notice・Warning（E_ALL）');

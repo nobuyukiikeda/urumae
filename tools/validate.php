@@ -56,10 +56,11 @@ $repo = new PostRepository($site);
 $posts = $repo->rebuild();
 $pageErrors = $repo->pageErrors();
 $isLiveWarn = static fn(string $w): bool => str_starts_with($w, PostRepository::LIVE_PREFIX);
+$siteWarnings = MF\Validator::siteWarnings($site, $posts);
 
 if (isset($opt['json'])) {
     $out = ['posts' => array_map(static fn($p) => ['file' => $p['file'], 'slug' => $p['slug'], 'status' => $p['status'],
-        'errors' => $p['errors'], 'warnings' => $p['warnings']], $posts), 'pages' => $pageErrors];
+        'errors' => $p['errors'], 'warnings' => $p['warnings']], $posts), 'pages' => $pageErrors, 'site' => $siteWarnings];
     echo json_encode($out, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR), "\n";
 } else {
     foreach ($posts as $p) {
@@ -81,9 +82,15 @@ if (isset($opt['json'])) {
             echo "  [エラー] {$e}\n";
         }
     }
+    if ($siteWarnings !== [] && !isset($opt['quiet'])) {
+        echo "■ サイト全体\n";
+        foreach ($siteWarnings as $sw) {
+            echo "  [警告]   {$sw}\n";
+        }
+    }
 }
 $e = count(array_filter($posts, static fn($p) => $p['errors'] !== [])) + count($pageErrors);
 $w = count(array_filter($posts, static fn($p) => $p['warnings'] !== []));
 $live = count(array_filter($posts, static fn($p) => array_filter($p['warnings'], $isLiveWarn) !== []));
-fwrite(STDERR, sprintf("\n%d 本をチェック：エラー %d 件、警告 %d 本（うち公開中の記事のエラー %d 本）\n", count($posts), $e, $w, $live));
+fwrite(STDERR, sprintf("\n%d 本をチェック：エラー %d 件、警告 %d 本（うち公開中の記事のエラー %d 本）、サイト全体の警告 %d 件\n", count($posts), $e, $w, $live, count($siteWarnings)));
 exit($e > 0 ? 1 : 0);

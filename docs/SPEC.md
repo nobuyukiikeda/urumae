@@ -108,6 +108,7 @@ description: 120字程度の要約
 category: item
 tags: [ネックレス, 18金, 喜平]
 type: research            # research | column
+length: standard          # short | standard | long（任意。字数の目標。ideas.yml のネタから引き継ぐ）
 status: draft             # draft | published
 published_at: 2026-12-20T08:00:00+09:00
 updated_at:
@@ -208,6 +209,7 @@ preview_token:
 theme: { primary_color:, logo_text: }
 tools: []
 style: []
+validate: {}               # 任意。閾値の上書き（min_chars: 1000、standard_chars: 2000、standard_ratio: 0.5 など）
 ```
 
 ## 8. CLI ツール（tools/）
@@ -239,7 +241,9 @@ style: []
   - 同じ日の published_at が publish_per_day を超えている
   - 固定ページの slug が予約済みのパス（posts、category、tag、tools、search、sitemap.xml、rss など）と衝突している
 - 警告
-  - 本文の文字数や h2 の数が下限より少ない
+  - 本文が 1,000字（validate.min_chars）未満（「短すぎる」）、h2 の数が下限より少ない
+  - サイト単位：公開済み＋予約中の記事のうち、2,000字（validate.standard_chars）以上の記事が半数（validate.standard_ratio）未満
+  - 字数の警告は、公開やデプロイを止めない
   - 本文に「実際に使ってみた」「私が売ったときは」など、実体験を装う表現がある
   - neutrality_rules に反しそうな表現（「おすすめ業者」「ランキング」など）がある
 
@@ -261,8 +265,8 @@ style: []
 | スキル | 内容 |
 |---|---|
 | `new-site <slug> <テーマ>` | tools/new-site で雛形を作り、コンセプト、ペルソナ、カテゴリ5〜8個、キーワード10〜30個、固定ページの文面を作る |
-| `plan-ideas <slug> [件数]` | 「キーワード × 切り口 × 潜在/顕在」でネタを作り、tools/similar で重複を確認して ideas.yml に追記する。切り口が尽きたら新しいキーワードや角度を提案して止まる |
-| `write-articles <slug> <本数>` | ネタを選び、調査・執筆・セルフチェックを経て draft として保存する（詳細はフェーズ2のプロンプト） |
+| `plan-ideas <slug> [件数]` | 「キーワード × 切り口 × 潜在/顕在」でネタを作り、tools/similar で重複を確認して ideas.yml に追記する。各ネタに length（short 1,000〜1,500字／standard 2,000〜3,000字／long 3,000字以上）を検索意図から割り当て、standard と long の合計がサイト全体（公開済み＋予約中＋ネタ）の半数以上になるようにする。切り口が尽きたら新しいキーワードや角度を提案して止まる |
+| `write-articles <slug> <本数>` | ネタを選び、調査・執筆・セルフチェックを経て draft として保存する。字数はネタの length を目標にし、水増しはしない。届かなければ役に立つ情報を足すか、length を short に変える（詳細はフェーズ2のプロンプト） |
 | `publish-plan <slug>` | validate → schedule --dry-run → ユーザーの承認 → 本実行 |
 | `deploy-prep` | 全サイトで build-index と validate --deploy を必ず実行し（index.json と live.json を最新にする）、前回デプロイからの変更ファイル一覧を出す |
 

@@ -2,17 +2,20 @@
 // 使い方:
 //   php tools/ideas.php <slug> list [--status=idea] [--json]
 //   php tools/ideas.php <slug> coverage            キーワードごとの記事数・ネタ数・使った切り口
-//   php tools/ideas.php <slug> add --title= --keyword= --angle= --layer=顕在|潜在 --category= [--type=research|column] [--reader=] [--accept-similar]
+//   php tools/ideas.php <slug> add --title= --keyword= --angle= --layer=顕在|潜在 --category= --length=short|standard|long [--type=research|column] [--reader=] [--accept-similar]
+//   php tools/ideas.php <slug> set <id> --length=short|standard|long   長さの目標を変える（目標に届かず short にするときなど）
 //   php tools/ideas.php <slug> start <id> --slug=<記事slug>   status を writing にし、draft の雛形を作る
 //   php tools/ideas.php <slug> finish <id> --result=done|failed|idea [--reason=]
 // ideas.yml を直接編集せず、このツールで追記・更新する（スキルの手作業を減らすため）。
 // 終了コード: 0 成功 / 1 使い方・入力の誤り / 2 類似しすぎ（validate でエラーになる） / 3 似たものがある（要確認）
+//           / 4 short を足すと、standard・long がサイト全体の半数（site.yml の validate.standard_ratio）を下回る
 declare(strict_types=1);
 require dirname(__DIR__) . '/core/php_check.php';
 require __DIR__ . '/_cli.php';
 
 [$pos, $opt] = mf_args($argv);
-$usage = 'php tools/ideas.php <slug> list|coverage|add|start|finish ...（先頭のコメント参照）';
+$usage = 'php tools/ideas.php <slug> list|coverage|add|set|start|finish ...（先頭のコメント参照）';
+$lengthHelp = '--length は short（1,000〜1,500字）/ standard（2,000〜3,000字）/ long（3,000字以上）です';
 $site = mf_site($pos[0] ?? null, $usage);
 $cmd = $pos[1] ?? '';
 $store = new MF\Ideas($site);
@@ -40,8 +43,8 @@ try {
                 break;
             }
             foreach ($rows as $i) {
-                printf("#%-3d %-7s %-9s %s／%s／%s／%s\n      %s%s\n", $i['id'], $i['status'], $i['category'] ?? '',
-                    $i['keyword'] ?? '', $i['angle'] ?? '', $i['layer'] ?? '', $i['type'] ?? '?', $i['title'],
+                printf("#%-3d %-7s %-9s %s／%s／%s／%s／%s\n      %s%s\n", $i['id'], $i['status'], $i['category'] ?? '',
+                    $i['keyword'] ?? '', $i['angle'] ?? '', $i['layer'] ?? '', $i['type'] ?? '?', $i['length'] ?? 'length未設定', $i['title'],
                     !empty($i['slug']) ? "  → {$i['slug']}" : '');
                 if (!empty($i['reason'])) {
                     echo "      理由: {$i['reason']}\n";
@@ -66,17 +69,21 @@ try {
                     $r['angles'] === [] ? '—' : implode('、', $r['angles']));
             }
             echo "\n切り口の候補: " . implode('、', $store->angles()) . "\n";
+            echo MF\Ideas::balanceLine($store->balance()) . "\n";
             break;
 
         case 'add':
             $idea = [
                 'title' => $str('title'), 'keyword' => $str('keyword'), 'angle' => $str('angle'), 'layer' => $str('layer'),
-                'category' => $str('category'), 'type' => $str('type'), 'reader' => $str('reader'),
+                'category' => $str('category'), 'type' => $str('type'), 'length' => $str('length'), 'reader' => $str('reader'),
             ];
-            foreach (['title', 'keyword', 'angle', 'layer', 'category'] as $k) {
+            foreach (['title', 'keyword', 'angle', 'layer', 'category', 'length'] as $k) {
                 if ($idea[$k] === '') {
-                    mf_fail("--{$k} を指定してください");
+                    mf_fail("--{$k} を指定してください" . ($k === 'length' ? "（{$lengthHelp}）" : ''));
                 }
+            }
+            if (!isset(MF\Ideas::LENGTHS[$idea['length']])) {
+                mf_fail($lengthHelp);
             }
             if (!in_array($idea['layer'], MF\Ideas::LAYERS, true)) {
                 mf_fail('--layer は 顕在 か 潜在 です');
@@ -119,9 +126,49 @@ try {
             $idea['id'] = array_reduce($ideas, static fn($m, $i) => max($m, (int)$i['id']), 0) + 1;
             $idea['status'] = 'idea';
             $idea['created'] = date('Y-m-d');
+            $after = $store->balance([...$ideas, $idea]);
+            if ($idea['length'] === 'short' && $after['ratio'] < $after['min_ratio']) {
+                echo "追加しません：short を足すと、standard・long がサイト全体の " . (int)round($after['min_ratio'] * 100) . "% を下回ります。\n"
+                    . "  このネタが本当に short でよいか見直すか、先に standard・long のネタを足してください\n  "
+                    . MF\Ideas::balanceLine($store->balance($ideas)) . "\n";
+                exit(4);
+            }
             $ideas[] = $idea;
             $store->save($ideas);
-            echo "追加しました: #{$idea['id']} {$idea['title']}\n";
+            echo "追加しました: #{$idea['id']} [{$idea['length']}] {$idea['title']}\n" . MF\Ideas::balanceLine($after) . "\n";
+            break;
+
+        case 'set':
+            $id = (int)($pos[2] ?? 0);
+            $len = $str('length');
+            if (!isset(MF\Ideas::LENGTHS[$len])) {
+                mf_fail($lengthHelp);
+            }
+            $ideas = $store->load();
+            $idx = MF\Ideas::find($ideas, $id);
+            if ($idx === null) {
+                mf_fail("ネタ #{$id} がありません");
+            }
+            $old = (string)($ideas[$idx]['length'] ?? '未設定');
+            $ideas[$idx]['length'] = $len;
+            $store->save($ideas);
+            // 記事ファイルがあれば front matter の length も合わせる
+            $slug = (string)($ideas[$idx]['slug'] ?? '');
+            foreach ((new MF\PostRepository($site))->all() as $p) {
+                if ($slug !== '' && $p['slug'] === $slug) {
+                    $file = $site->dir . '/' . $p['file'];
+                    $raw = (string)file_get_contents($file);
+                    $new = MF\FrontMatter::updateFields($raw, ['length' => $len]);
+                    if ($new !== $raw && file_put_contents($file, $new) === false) {
+                        mf_fail("書き込めません: {$file}");
+                    }
+                }
+            }
+            $b = $store->balance($ideas);
+            echo "#{$id} の length を {$old} → {$len} にしました\n" . MF\Ideas::balanceLine($b) . "\n";
+            if ($b['ratio'] < $b['min_ratio']) {
+                echo "注意: standard・long が目標を下回っています。次の plan-ideas で standard・long のネタを足してください\n";
+            }
             break;
 
         case 'start':
@@ -177,7 +224,8 @@ try {
                 }
                 $fm = [
                     'title' => (string)$idea['title'], 'slug' => $slug, 'description' => '', 'category' => (string)$idea['category'],
-                    'tags' => [], 'type' => $type === '' ? 'column' : $type, 'status' => 'draft', 'published_at' => null, 'updated_at' => null,
+                    'tags' => [], 'type' => $type === '' ? 'column' : $type, 'length' => (string)($idea['length'] ?? 'standard'),
+                    'status' => 'draft', 'published_at' => null, 'updated_at' => null,
                     'keyword' => (string)$idea['keyword'], 'angle' => (string)$idea['angle'], 'sources' => [],
                     'quality' => ['intent' => 0, 'originality' => 0, 'accuracy' => 0, 'readability' => 0, 'total' => 0],
                     'sponsored' => false, 'noindex' => false,
@@ -194,6 +242,13 @@ try {
             echo "  ファイル: sites/{$site->slug}/{$rel}" . ($created ? '（雛形を作成）' : '（既存）') . "\n";
             echo "  keyword: {$idea['keyword']} ／ 切り口: {$idea['angle']} ／ 読者: {$idea['layer']}"
                 . (!empty($idea['reader']) ? "（{$idea['reader']}）" : '') . "\n";
+            $len = (string)($idea['length'] ?? '');
+            if (isset(MF\Ideas::LENGTHS[$len])) {
+                [$lo, $hi] = MF\Ideas::LENGTHS[$len];
+                echo "  length: {$len}（目標 " . number_format($lo) . '字' . ($hi === null ? '以上' : '〜' . number_format($hi) . '字') . "。水増しはしない）\n";
+            } else {
+                echo "  length: 未設定（先に php tools/ideas.php {$site->slug} set {$id} --length=… で決める）\n";
+            }
             echo '  type: ' . ($forced ? 'research（このサイト・カテゴリは必ず research。出典必須）'
                 : ($type === '' ? '未定（数値・制度・価格・仕様・税金・法律に触れるなら research）' : $type)) . "\n";
             if ($sim !== []) {

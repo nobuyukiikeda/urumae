@@ -170,10 +170,14 @@ validate の閾値は、site.yml に任意で `validate:` を書くと変えら�
 validate:
   similarity_title: 0.6      # タイトルの類似度（文字 bigram の Jaccard 係数）。これ以上でエラー
   similarity_headings: 0.7   # h2 見出し構成の類似度。これ以上でエラー
-  min_chars: 2000            # 本文の文字数。これ未満で警告
+  min_chars: 1000            # 記事単位：本文の文字数がこれ未満で「短すぎる」警告
+  standard_chars: 2000       # サイト単位：これ以上の字数を standard 以上の記事として数える
+  standard_ratio: 0.5        # サイト単位：公開済み＋予約中のうち standard 以上がこの割合未満で警告
   min_h2: 3                  # h2 の数。これ未満で警告
   neutrality_words: []       # 中立性の警告に追加する語
 ```
+
+字数の警告はどちらも警告だけで、公開やデプロイは止めません。字数は記事ごとに検索意図から決めます（ideas.yml の `length`：short 1,000〜1,500字／standard 2,000〜3,000字／long 3,000字以上）。plan-ideas は standard と long の合計がサイト全体（公開済み＋予約中＋ネタ）の半数以上になるように配分し、`tools/ideas.php add` は short を足すと半数を下回る場合に止まります（終了コード 4）。
 
 ### デプロイ前の確認（validate --deploy）
 

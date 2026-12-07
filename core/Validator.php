@@ -34,9 +34,39 @@ final class Validator
     public const DEFAULTS = [
         'similarity_title' => 0.6,
         'similarity_headings' => 0.7,
-        'min_chars' => 2000,
+        'min_chars' => 1000,        // 記事単位：これ未満は「短すぎる」警告（length: short でも下回らない）
+        'standard_chars' => 2000,   // サイト単位：これ以上を standard 以上の記事として数える
+        'standard_ratio' => 0.5,    // サイト単位：公開済み＋予約中のうち standard 以上がこの割合未満なら警告
         'min_h2' => 3,
     ];
+
+    /** site.yml の validate: で上書きした閾値 */
+    public static function options(Site $site): array
+    {
+        return array_merge(self::DEFAULTS, array_filter((array)$site->get('validate', []), 'is_numeric'));
+    }
+
+    /**
+     * サイト単位の警告（公開やデプロイは止めない）。
+     * @param list<array<string,mixed>> $posts index.json の記事（errors・char_count を含む）
+     * @return list<string>
+     */
+    public static function siteWarnings(Site $site, array $posts): array
+    {
+        $opt = self::options($site);
+        $shown = array_values(array_filter($posts, static fn($p) => ($p['status'] ?? '') === 'published'
+            && ($p['published_ts'] ?? null) !== null && ($p['errors'] ?? []) === []));
+        if ($shown === []) {
+            return [];
+        }
+        $std = count(array_filter($shown, static fn($p) => (int)($p['char_count'] ?? 0) >= $opt['standard_chars']));
+        $ratio = $std / count($shown);
+        if ($ratio >= $opt['standard_ratio']) {
+            return [];
+        }
+        return [sprintf('公開済み＋予約中の %d 本のうち、%s字以上の記事が %d 本（%d%%）で、%d%% 未満です。短い記事ばかりにならないよう、standard・long の記事を増やしてください',
+            count($shown), number_format((int)$opt['standard_chars']), $std, (int)round($ratio * 100), (int)round($opt['standard_ratio'] * 100))];
+    }
 
     /** 固定ページに使えない slug（ルーティングで予約しているパス・自動生成ファイル） */
     public const RESERVED_PAGE_SLUGS = [
@@ -75,7 +105,7 @@ final class Validator
      */
     public static function validate(Site $site, array $posts, array $live = []): array
     {
-        $opt = array_merge(self::DEFAULTS, array_filter((array)$site->get('validate', []), 'is_numeric'));
+        $opt = self::options($site);
         $cats = $site->categories();
         $threshold = $site->qualityThreshold();
         $perDay = $site->publishPerDay();
@@ -203,7 +233,7 @@ final class Validator
 
             // ---- 警告 ----
             if ($p['char_count'] < $opt['min_chars']) {
-                $warn($p, "本文が短めです（{$p['char_count']}字 < {$opt['min_chars']}字）");
+                $warn($p, sprintf('本文が短すぎます（%s字 < %s字）', number_format($p['char_count']), number_format((int)$opt['min_chars'])));
             }
             if (count($p['h2']) < $opt['min_h2']) {
                 $warn($p, sprintf('h2 が少なめです（%d < %d）', count($p['h2']), $opt['min_h2']));

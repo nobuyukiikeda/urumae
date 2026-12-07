@@ -14,7 +14,13 @@ final class Ideas
     public const STATUSES = ['idea', 'writing', 'done', 'failed'];
     public const LAYERS = ['顕在', '潜在'];
     /** 書き出すときの項目の並び */
-    public const FIELDS = ['id', 'title', 'keyword', 'angle', 'layer', 'category', 'type', 'reader', 'status', 'slug', 'reason', 'created'];
+    public const FIELDS = ['id', 'title', 'keyword', 'angle', 'layer', 'category', 'type', 'length', 'reader', 'status', 'slug', 'reason', 'created'];
+    /** 記事の長さの目標（字数の下限・上限。null は上限なし）。検索意図から記事ごとに決める */
+    public const LENGTHS = [
+        'short' => [1000, 1500],    // 答えがシンプルで、長く書くと水増しになるもの
+        'standard' => [2000, 3000], // 通常の記事
+        'long' => [3000, null],     // 比較・手順・条件分岐が多いもの
+    ];
     /** タイトル案の文字がこの割合以上ほかに含まれていたら「要確認」（tools/similar の coverage） */
     public const COVERAGE_WARN = 0.5;
 
@@ -144,6 +150,55 @@ final class Ideas
         $rows = array_values(array_filter($rows, static fn($r) => $r['score'] >= $min || $r['jaccard'] >= $min));
         usort($rows, static fn($a, $b) => [$b['score'], $b['jaccard']] <=> [$a['score'], $a['jaccard']]);
         return $rows;
+    }
+
+    /**
+     * サイト全体（公開済み＋予約中の記事＋ネタ）の長さの配分。
+     * 記事は本文の字数で、ネタ（idea・writing・まだ公開されていない done）は length で数える。failed は数えない。
+     * @param list<array<string,mixed>>|null $ideas
+     * @return array{total:int,standard:int,unset:int,ratio:float,min_ratio:float,posts:int,ideas:int}
+     */
+    public function balance(?array $ideas = null): array
+    {
+        $opt = Validator::options($this->site);
+        $shownSlugs = [];
+        $total = 0;
+        $std = 0;
+        $posts = 0;
+        foreach ((new PostRepository($this->site))->all() as $p) {
+            if ($p['status'] !== 'published' || $p['published_ts'] === null || $p['errors'] !== []) {
+                continue;
+            }
+            $shownSlugs[$p['slug']] = true;
+            $total++;
+            $posts++;
+            $std += (int)$p['char_count'] >= $opt['standard_chars'] ? 1 : 0;
+        }
+        $unset = 0;
+        $n = 0;
+        foreach ($ideas ?? $this->load() as $idea) {
+            if ($idea['status'] === 'failed' || isset($shownSlugs[(string)($idea['slug'] ?? '')])) {
+                continue;
+            }
+            $total++;
+            $n++;
+            $len = (string)($idea['length'] ?? '');
+            if (!isset(self::LENGTHS[$len])) {
+                $unset++;
+            } elseif ($len !== 'short') {
+                $std++;
+            }
+        }
+        return ['total' => $total, 'standard' => $std, 'unset' => $unset, 'ratio' => $total === 0 ? 1.0 : $std / $total,
+            'min_ratio' => (float)$opt['standard_ratio'], 'posts' => $posts, 'ideas' => $n];
+    }
+
+    /** @param array{total:int,standard:int,unset:int,ratio:float,min_ratio:float,posts:int,ideas:int} $b */
+    public static function balanceLine(array $b): string
+    {
+        return sprintf('長さの配分：standard・long が %d / %d 本（%d%%、目標 %d%% 以上。公開済み＋予約中 %d 本＋ネタ %d 件）%s',
+            $b['standard'], $b['total'], (int)round($b['ratio'] * 100), (int)round($b['min_ratio'] * 100), $b['posts'], $b['ideas'],
+            $b['unset'] > 0 ? "、length 未設定 {$b['unset']} 件" : '');
     }
 
     /** validate がタイトル類似でエラーにする基準 */
