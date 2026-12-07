@@ -8,25 +8,31 @@ img{max-width:100%;height:auto}
 .wrap{max-width:44rem;margin:0 auto;padding:0 1rem}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 
-.site-header{border-top:4px solid var(--primary);border-bottom:1px solid var(--line)}
-.site-header .wrap{padding-top:.8rem;padding-bottom:.4rem}
-.logo{font-weight:700;font-size:1.15rem;text-decoration:none;color:var(--text)}
-.tagline{margin:.1rem 0 0;font-size:.8rem;color:var(--muted);line-height:1.5}
-.cat-nav ul{display:flex;gap:.3rem 1rem;list-style:none;margin:0 auto;padding-top:.3rem;padding-bottom:.6rem;overflow-x:auto;white-space:nowrap;font-size:.85rem}
-.cat-nav a{text-decoration:none;color:var(--muted)}
-.cat-nav a:hover{color:var(--primary)}
+.site-header{border-top:4px solid var(--primary);background:var(--bg);border-bottom:1px solid var(--line)}
+.site-header .wrap{padding-top:1rem;padding-bottom:.7rem}
+.logo{display:inline-flex;align-items:center;gap:.55rem;font-weight:800;font-size:1.2rem;letter-spacing:.04em;text-decoration:none;color:var(--text);line-height:1.4}
+.logo::before{content:"";flex:none;width:.65rem;height:.65rem;border-radius:2px;background:var(--primary);transform:rotate(45deg)}
+.tagline{margin:.2rem 0 0;font-size:.78rem;color:var(--muted);line-height:1.5}
+
+/* カテゴリナビ：スマホは横スワイプ（バー非表示＋右端フェード）、PC は折り返して全件表示 */
+.cat-nav{background:var(--soft);border-top:1px solid var(--line)}
+.cat-nav ul{display:flex;gap:.4rem;list-style:none;margin:0 auto;padding-top:.55rem;padding-bottom:.55rem;overflow-x:auto;white-space:nowrap;font-size:.82rem;line-height:1.5;scrollbar-width:none;-webkit-overflow-scrolling:touch;-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 2rem),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 2rem),transparent)}
+.cat-nav ul::-webkit-scrollbar{display:none}
+.cat-nav li{flex:none}
+.cat-nav a{display:block;padding:.3rem .85rem;border:1px solid var(--line);border-radius:999px;background:var(--bg);text-decoration:none;color:var(--text);transition:border-color .15s,color .15s}
+.cat-nav a:hover,.cat-nav a:focus-visible{border-color:var(--primary);color:var(--primary)}
 
 main.wrap{padding-top:1rem;padding-bottom:3rem;min-height:60vh}
 .breadcrumb ol{display:flex;flex-wrap:wrap;list-style:none;margin:0 0 1rem;padding:0;font-size:.8rem;color:var(--muted);line-height:1.6}
 .breadcrumb li+li::before{content:"›";margin:0 .4rem}
 .breadcrumb a{color:var(--muted)}
 
-.intro{background:var(--soft);border-radius:8px;padding:.8rem 1rem;font-size:.92rem;margin-bottom:1.5rem}
+.intro{background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:1rem 1.2rem;font-size:.92rem;margin:.5rem 0 2rem}
 .intro p{margin:0}
 .list-heading{font-size:1.2rem;margin:1.5rem 0 .8rem;padding-left:.6rem;border-left:4px solid var(--primary);line-height:1.5}
 .cards{list-style:none;margin:0;padding:0}
 .card{border-bottom:1px solid var(--line)}
-.card a{display:block;padding:.9rem 0;text-decoration:none;color:var(--text)}
+.card a{display:block;padding:1.1rem 0;text-decoration:none;color:var(--text)}
 .card-title{display:block;font-weight:700;line-height:1.6}
 .card a:hover .card-title{color:var(--primary)}
 .card-meta{display:block;font-size:.78rem;color:var(--muted)}
@@ -93,6 +99,10 @@ main.wrap{padding-top:1rem;padding-bottom:3rem;min-height:60vh}
 @media (min-width:768px){
   body{font-size:17px}
   .post-title{font-size:1.7rem}
+  .site-header .wrap{padding-top:1.4rem;padding-bottom:1rem}
+  .logo{font-size:1.4rem}
+  .tagline{font-size:.82rem}
+  .cat-nav ul{flex-wrap:wrap;overflow:visible;-webkit-mask-image:none;mask-image:none}
 }
 
 /* プレビュー：公開されるまでリンクを外している内部リンク */
