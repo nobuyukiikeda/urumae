@@ -2,9 +2,45 @@
     "version": 1,
     "note": "一度公開状態になった記事の記録。build-index・validate・schedule が更新する。手で編集しない。記事ファイルを消したときだけ削除される。",
     "posts": {
+        "diamond-ring-kaitori": {
+            "live_since": "2026-12-07T08:05:00+09:00",
+            "file": "content/posts/2026/diamond-ring-kaitori.md"
+        },
         "honnin-kakunin": {
             "live_since": "2026-12-07T08:00:00+09:00",
             "file": "content/posts/2026/honnin-kakunin.md"
+        },
+        "ihin-kikinzoku-baikyaku": {
+            "live_since": "2026-12-07T08:06:00+09:00",
+            "file": "content/posts/2026/ihin-kikinzoku-baikyaku.md"
+        },
+        "k18-k24-chigai": {
+            "live_since": "2026-12-07T08:04:00+09:00",
+            "file": "content/posts/2026/k18-k24-chigai.md"
+        },
+        "kin-baikyaku-zeikin": {
+            "live_since": "2026-12-07T08:08:00+09:00",
+            "file": "content/posts/2026/kin-baikyaku-zeikin.md"
+        },
+        "kin-kaitori-tesuryo": {
+            "live_since": "2026-12-07T08:02:00+09:00",
+            "file": "content/posts/2026/kin-kaitori-tesuryo.md"
+        },
+        "kin-kokuin-mikata": {
+            "live_since": "2026-12-07T08:01:00+09:00",
+            "file": "content/posts/2026/kin-kokuin-mikata.md"
+        },
+        "kin-mekki-miwakekata": {
+            "live_since": "2026-12-07T08:09:00+09:00",
+            "file": "content/posts/2026/kin-mekki-miwakekata.md"
+        },
+        "oshigai-houmon-kounyu": {
+            "live_since": "2026-12-07T08:07:00+09:00",
+            "file": "content/posts/2026/oshigai-houmon-kounyu.md"
+        },
+        "tentou-takuhai-shuccho-hikaku": {
+            "live_since": "2026-12-07T08:03:00+09:00",
+            "file": "content/posts/2026/tentou-takuhai-shuccho-hikaku.md"
         }
     }
 }

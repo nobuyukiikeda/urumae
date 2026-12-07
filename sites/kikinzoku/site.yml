@@ -50,6 +50,7 @@ analytics:
   gsc_verification:
 
 publish_per_day: 1
+launch: { date: 2026-12-07, count: 10 }   # 初日だけ count 本まで公開できる
 quality_threshold: 15     # 4項目×5点満点のうち
 preview_token: 04346b0042371e9b2df99e6e44321be553d659d6fab23427   # 48文字のランダムな文字列（漏れたら作り直す）
 
