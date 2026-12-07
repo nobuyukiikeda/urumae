@@ -242,7 +242,7 @@ php tests/run.php
 - 本番モード（index.json を作り直さない・無ければ 503）と state/live.json
 - 日本語の見出しを壊さずに index.json を書き出すこと
 - validate --deploy（前回は表示できた記事がブロックされると止まる・draft や予約中のエラーだけなら通る）
-- 同梱の kikinzoku
+- 同梱の kikinzoku（設定・固定ページ・ツールは本物を使い、記事は tests/fixtures/kikinzoku-samples のサンプルを入れた複製で確かめる。本物の記事が増減してもテストは変わらない）
 - 作業対象のサイトの決め方（引数 → .mf-site → サイトが1つだけ → エラー）、slug を省略したツールの動き、書き込むツールの「対象サイト」の表示
 - ほかのサイトの domain へのリンクの警告
 - package-site（ほかのサイトの slug・ドメインを含まないこと、切り出したフォルダだけで build-index・validate・記事の表示ができること、zip）

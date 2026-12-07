@@ -148,6 +148,52 @@ function bySlug(array $posts): array
     return $out;
 }
 
+/**
+ * kikinzoku のテスト用の複製（sites/zz-test-kin-<pid>）。設定・固定ページ・ツール・public は本物を使い、
+ * 記事は tests/fixtures/kikinzoku-samples のサンプル（公開・予約中・draft・不合格）だけにする。
+ * 本物の記事は増えたり消えたりするので、記事に依存するテストはこちらを使う。
+ * 公開日は実行時の現在時刻から決める（CLI の validate は実際の現在時刻で判定するため）。
+ */
+function makeKinFixture(): Site
+{
+    $slug = 'zz-test-kin-' . getmypid();
+    $dst = MF_ROOT . '/sites/' . $slug;
+    register_shutdown_function(static fn() => rrmdir($dst));
+    $src = MF_ROOT . '/sites/kikinzoku';
+    $copy = static function (string $from, string $to) use (&$copy): void {
+        @mkdir($to, 0777, true);
+        foreach (scandir($from) ?: [] as $f) {
+            if ($f !== '.' && $f !== '..') {
+                is_dir("$from/$f") ? $copy("$from/$f", "$to/$f") : copy("$from/$f", "$to/$f");
+            }
+        }
+    };
+    foreach (['content/pages', 'content/tools', 'public'] as $d) {
+        $copy("{$src}/{$d}", "{$dst}/{$d}");
+    }
+    @mkdir("{$dst}/cache", 0777, true);
+    @mkdir("{$dst}/state", 0777, true);
+    copy(MF_ROOT . '/sites/_template/state/live.json', "{$dst}/state/live.json");
+    // slug をフォルダ名に合わせ、launch（初日の例外）は外す（サンプルの公開日は実行日によって変わるため）
+    $yml = (string)file_get_contents("{$src}/site.yml");
+    $yml = preg_replace(['/^slug: .*$/mu', '/^launch: .*$/mu'], ["slug: {$slug}", ''], $yml);
+    file_put_contents("{$dst}/site.yml", $yml);
+    $offsetDays = ['sample-kokuin-mikata' => -6, 'sample-tesuryo-kakunin' => -4, 'sample-houmon-kounyu' => 18, 'sample-ihin-kikinzoku' => 21];
+    @mkdir("{$dst}/content/posts/2026", 0777, true);
+    foreach (glob(__DIR__ . '/fixtures/kikinzoku-samples/*.md') ?: [] as $f) {
+        $name = basename($f, '.md');
+        $body = (string)file_get_contents($f);
+        if (isset($offsetDays[$name])) {
+            $at = date('Y-m-d\T08:00:00P', strtotime(date('Y-m-d')) + 86400 * $offsetDays[$name]);
+            $body = preg_replace('/^published_at: .*$/mu', "published_at: {$at}", $body, 1);
+        }
+        file_put_contents("{$dst}/content/posts/2026/{$name}.md", $body);
+    }
+    return new Site($dst);
+}
+
+$kin = makeKinFixture();
+
 // ================================================================ 1. 公開判定
 group('公開判定（未来日付・draft・quality 不合格の予約記事は表示されず 404）');
 $s = makeSite('visibility');
@@ -285,8 +331,8 @@ ok(!isset($all['same-day-2']) || !PostRepository::isPublic($all['same-day-2'], $
 
 // CLI の終了コード
 $cliOut = [];
-exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(MF_ROOT . '/tools/validate.php') . ' kikinzoku --quiet 2>&1', $cliOut, $code);
-ok($code === 1 && has(implode("\n", $cliOut), 'sample-ihin-kikinzoku'), 'tools/validate.php kikinzoku は不合格サンプルを検出して終了コード 1');
+exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(MF_ROOT . '/tools/validate.php') . ' ' . $kin->slug . ' --quiet 2>&1', $cliOut, $code);
+ok($code === 1 && has(implode("\n", $cliOut), 'sample-ihin-kikinzoku'), 'tools/validate.php は不合格サンプルを検出して終了コード 1（kikinzoku の複製）');
 
 // ================================================================ 5. schedule
 group('schedule（1日 publish_per_day 本を守る）');
@@ -479,9 +525,9 @@ foreach (['none', 'minimal', 'standard'] as $mode) {
 }
 
 // ================================================================ 8. 同梱サイト kikinzoku
-group('sites/kikinzoku（同梱サイトとサンプル記事）');
-$k = Site::load('kikinzoku');
-$app = new App($k, strtotime('2026-12-07 12:00:00'));
+group('sites/kikinzoku（設定・固定ページ・ツールは本物、記事はテスト用のサンプル）');
+$k = $kin;
+$app = new App($k, time());
 ok(get($app, '/')->status === 200, 'トップ 200');
 ok(get($app, '/posts/sample-kokuin-mikata/')->status === 200, 'sample-kokuin-mikata（column・公開）200');
 ok(get($app, '/posts/sample-tesuryo-kakunin/')->status === 200, 'sample-tesuryo-kakunin（research・公開）200');
@@ -696,9 +742,9 @@ $md = MF\Markdown::render("前の段落。\n\n| 刻印 | 純度 | 金額 |\n|:--
 ok(has($md, '<table>') && substr_count($md, '<tr>') === 3, '表（見出し1行＋データ2行）になる');
 ok(has($md, '<th style="text-align: left;">刻印</th>') && has($md, '<th style="text-align: center;">純度</th>') && has($md, '<td style="text-align: right;"><strong>1,000</strong>円</td>'), '列の揃えとセル内の強調');
 ok(has($md, '&lt;b&gt;x&lt;/b&gt;') && !has($md, 'javascript:'), 'セル内の HTML・危険なリンクも無害化');
-$k = Site::load('kikinzoku');
-$app = new App($k, strtotime('2026-12-07 12:00:00'));
-$kokuin = get($app, '/posts/sample-kokuin-mikata/')->body;
+$k = $kin;
+$app = new App($k, time());
+$kokuin =get($app, '/posts/sample-kokuin-mikata/')->body;
 ok(has($kokuin, '<th>刻印</th>') && has($kokuin, '<td>K18 / 750</td>') && has($kokuin, '<td>58.5%</td>'), 'sample-kokuin-mikata の表が表示される');
 $tesuryo = get($app, '/posts/sample-tesuryo-kakunin/')->body;
 preg_match('#<table>.*?</table>#su', $tesuryo, $tm);
@@ -727,10 +773,10 @@ $json = json_decode($raw, true);
 ok(is_array($json) && json_last_error() === JSON_ERROR_NONE, 'index.json は正しい JSON（空ファイルにならない）');
 ok(($json['posts'][0]['h2'] ?? []) === ['訪問購入とは', '困ったときの相談先', "引き渡し\u{3000}拒絶権"], '「入」（E5 85 A5）などを含む見出しが途中で切れない');
 ok(get(new App($s, NOW, false), '/posts/jp-heading/')->status === 200, '本番モードでその index.json を読める');
-$k = Site::load('kikinzoku');
-(new PostRepository($k, strtotime('2026-12-07 12:00:00'), true))->rebuild();
-$kp = new App($k, strtotime('2026-12-07 12:00:00'), false);
-ok(get($kp, '/posts/sample-kokuin-mikata/')->status === 200 && get($kp, '/posts/sample-ihin-kikinzoku/')->status === 404, 'kikinzoku の index.json を本番モードで読める');
+$k = $kin;
+(new PostRepository($k, time(), true))->rebuild();
+$kp = new App($k, time(), false);
+ok(get($kp, '/posts/sample-kokuin-mikata/')->status === 200 && get($kp, '/posts/sample-ihin-kikinzoku/')->status === 404, 'kikinzoku（複製）の index.json を本番モードで読める');
 
 // ================================================================ 14. validate --deploy
 group('validate --deploy（アップロードしてよいかの判定）');
@@ -793,10 +839,10 @@ $r = MF\DeployCheck::run($s2, null, NOW);
 restore_error_handler();
 ok(!$r['ok'] && $r['blockers'][0]['type'] === 'index', 'index.json を生成できないときは止まる');
 
-// CLI（kikinzoku）
-$cli = static function (string $args) {
+// CLI（kikinzoku の複製。前回の控えは --last-deployed で渡し、本物の deploy/last-deployed には触れない）
+$cli = static function (string $args) use ($kin) {
     $out = [];
-    exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(MF_ROOT . '/tools/validate.php') . ' kikinzoku --deploy ' . $args . ' 2>&1', $out, $code);
+    exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(MF_ROOT . '/tools/validate.php') . ' ' . $kin->slug . ' --deploy ' . $args . ' 2>&1', $out, $code);
     return [$code, implode("\n", $out)];
 };
 [$code, $out] = $cli('--last-deployed=' . escapeshellarg($GLOBALS['tmpRoot'] . '/none.json'));
