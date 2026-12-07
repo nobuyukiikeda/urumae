@@ -158,6 +158,7 @@ php -S localhost:8080 -t sites/kikinzoku/public sites/kikinzoku/public/index.php
 | `php tools/check-links.php <slug> [--timeout=10] [--cainfo=path] [--json]` | 記事（draft・予約を含む）・固定ページ・ツールページの外部リンクを HEAD（だめなら GET）で確認し、4xx/5xx・タイムアウト・接続エラー・リダイレクト先を一覧にする。問題があれば終了コード 1 |
 | `php tools/ideas.php <slug> list\|coverage\|add\|start\|finish …` | ideas.yml（記事ネタ）の追記・状態の更新。add は既存の記事・ネタとの類似を確認し、似すぎなら終了コード 2、似たものがあれば 3 で止まる。start は status=writing にして draft の雛形を作る |
 | `php tools/list-posts.php <slug> [--status=] [--category=] [--json]` | 既存記事を index.json から1行ずつ出す（本文は読まない） |
+| `php tools/remove-samples.php <slug> [--dry-run]` | サンプル記事（slug が `sample-` で始まる）を削除し、index.json と state/live.json を作り直す。残る記事・固定ページにサンプルへのリンクがあれば一覧にして終了コード 1 |
 | `php tools/changed-files.php [--since=日時] [--json]` | 前回のデプロイ（deploy/last-deploy.txt）以降に更新された、アップロード対象のファイルを一覧にする |
 
 validate は、固定ページの slug が予約済みのパス（posts、category、tag、tools、search、sitemap、rss、feed など）と衝突していないかも確認します。衝突したページは表示されません。
@@ -187,6 +188,7 @@ validate:
 - 固定ページの slug の衝突
 - index.json の生成に失敗した、または読めない
 - **今回のデプロイで表示されなくなる記事**：前回デプロイした index.json の控え（`deploy/last-deployed/<slug>.index.json`）では「ブロックされておらず status=published」だったのに、今回はブロックされる記事。live.json に記録される前にサーバーで表示が始まった予約記事を、編集ミスで消してしまう事故を防ぎます
+- **サンプル記事**：slug が `sample-` で始まる記事が status=published になっている（予約中・エラーでも止めます）。初回アップロードの前に `php tools/remove-samples.php <slug>` で削除してください
 
 draft・予約中の記事のエラーは一覧に出すだけで、アップロードは続けます（index.json で止まっているので公開されません）。記事ファイルの削除や draft への変更で表示されなくなる記事も、一覧に出すだけです。控えは、アップロードが成功したあとに `mark-deployed` で更新します。控えがない初回は比較しません。
 

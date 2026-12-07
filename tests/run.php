@@ -733,7 +733,9 @@ $cli = static function (string $args) {
     return [$code, implode("\n", $out)];
 };
 [$code, $out] = $cli('--last-deployed=' . escapeshellarg($GLOBALS['tmpRoot'] . '/none.json'));
-ok($code === 0 && has($out, 'sample-ihin-kikinzoku') && has($out, '公開を止めている記事'), 'kikinzoku：予約中の不合格記事は一覧に出し、終了コード 0');
+ok(has($out, '公開を止めている記事') && has($out, '（予約中）'), 'kikinzoku：予約中の不合格記事は「公開を止めている記事」に一覧で出す');
+ok($code === 1 && has($out, '[サンプル記事] content/posts/2026/sample-kokuin-mikata.md') && !has($out, '[サンプル記事] content/posts/2026/sample-kireta-necklace.md'),
+    'kikinzoku：published のサンプル記事があるので止まる（draft のサンプルは止めない）');
 $fake = json_decode((string)file_get_contents($k->cacheDir() . '/index.json'), true);
 foreach ($fake['posts'] as &$fp) {
     if ($fp['slug'] === 'sample-ihin-kikinzoku') {
@@ -901,8 +903,48 @@ $s = makeSite('lenratio3', ['validate' => ['standard_chars' => 100]]);
 writePost($s, 'mid-one', ['title' => '中くらいの記事', 'published_at' => date('c', NOW - 86400 * 5)], "## 見出しA\n\n" . str_repeat('銀', 150) . "\n\n## 見出しB\n\n本文\n\n## 見出しC\n\n本文\n");
 writePost($s, 'short-four', ['title' => '短い記事の例その四', 'published_at' => date('c', NOW - 86400 * 4)]);
 ok($siteW($s) === [], 'site.yml の validate.standard_chars で「長い記事」の字数を変えられる');
-exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(MF_ROOT . '/tools/validate.php') . ' kikinzoku --deploy 2>&1', $dOut, $dCode);
-ok($dCode === 0, 'kikinzoku はサイト全体の字数の警告があっても validate --deploy は通る');
+$s = makeSite('lenratio4');
+writePost($s, 'short-five', ['title' => '短い記事の例その五', 'published_at' => date('c', NOW - 86400 * 4)]);
+writePost($s, 'short-six', ['title' => '短い記事の例その六', 'published_at' => date('c', NOW - 86400 * 3)]);
+ok($siteW($s) !== [] && MF\DeployCheck::run($s, null, NOW)['ok'] === true, 'サイト全体の字数の警告があっても validate --deploy は通る');
+
+group('サンプル記事を本番に出さない（validate --deploy と remove-samples）');
+$s = makeSite('samples');
+writePost($s, 'sample-live', ['title' => '公開中のサンプル']);
+writePost($s, 'sample-future', ['title' => '予約中のサンプル', 'published_at' => date('c', NOW + 86400 * 3)]);
+writePost($s, 'sample-draft', ['title' => '下書きのサンプル', 'status' => 'draft', 'published_at' => null]);
+writePost($s, 'real-post', ['title' => '本番に出す記事']);
+$r = MF\DeployCheck::run($s, null, NOW);
+$sampleTargets = array_map(static fn($b) => basename($b['target']), array_values(array_filter($r['blockers'], static fn($b) => $b['type'] === 'sample')));
+sort($sampleTargets);
+ok($r['ok'] === false && $sampleTargets === ['sample-future.md', 'sample-live.md'], 'status=published のサンプル記事は、公開中・予約中ともにアップロードを止める');
+ok(!in_array('sample-draft.md', $sampleTargets, true) && !in_array('real-post.md', $sampleTargets, true), 'draft のサンプルと、サンプル以外の記事では止めない');
+
+$smSlug = 'zz-test-samples-' . getmypid();
+$smDir = MF_ROOT . '/sites/' . $smSlug;
+register_shutdown_function(static fn() => rrmdir($smDir));
+rename(makeSite('samples-src')->dir, $smDir);
+$s = new Site($smDir);
+writePost($s, 'sample-live', ['title' => '公開中のサンプル記事', 'published_at' => date('c', NOW - 86400 * 6)]);
+writePost($s, 'sample-draft', ['title' => '下書きのサンプル記事', 'status' => 'draft', 'published_at' => null]);
+writePost($s, 'real-post', ['title' => 'サンプルにリンクする記事', 'published_at' => date('c', NOW - 86400 * 5)], "導入文。[参考](/posts/sample-live/)\n\n" . defaultBody('real-post'));
+writePost($s, 'real-post-2', ['title' => 'リンクしない記事']);
+(new PostRepository($s, NOW, true))->rebuild();
+ok(isset((new MF\LiveState($s))->all()['sample-live']), '（準備）公開中のサンプルは live.json に記録されている');
+$rmCli = static function (string $args) use ($smSlug): array {
+    exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(MF_ROOT . '/tools/remove-samples.php') . ' ' . $smSlug . ' ' . $args . ' 2>&1', $out, $code);
+    return [$code, implode("\n", $out)];
+};
+[$code, $out] = $rmCli('--dry-run');
+ok($code === 0 && has($out, 'sample-live.md') && has($out, 'sample-draft.md') && is_file($s->postsDir() . '/2026/sample-live.md'), '--dry-run は削除する記事を出すだけで、ファイルは消さない');
+ok(has($out, 'content/posts/2026/real-post.md → sample-live') && !has($out, 'real-post-2'), 'サンプルへのリンクが残る記事を一覧にする');
+[$code, $out] = $rmCli('');
+ok(!is_file($s->postsDir() . '/2026/sample-live.md') && !is_file($s->postsDir() . '/2026/sample-draft.md') && is_file($s->postsDir() . '/2026/real-post.md'), 'サンプル記事だけを削除する');
+ok(!isset((new MF\LiveState($s))->all()['sample-live']) && isset((new MF\LiveState($s))->all()['real-post']), 'live.json からサンプル記事が消え、ほかの記事は残る');
+$idx = bySlug((new PostRepository($s, NOW, false))->all());
+ok(!isset($idx['sample-live']) && isset($idx['real-post']), 'index.json も作り直される（本番と同じ読み方で確認）');
+ok($code === 1, 'サンプルへのリンクが残っていれば終了コード 1');
+ok(MF\DeployCheck::run($s, null, NOW)['ok'] === true, '削除後は validate --deploy が通る');
 
 // ================================================================ 17. PHP の警告
 group('PHP の Deprecated・Notice・Warning（E_ALL）');

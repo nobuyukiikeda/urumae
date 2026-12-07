@@ -20,7 +20,7 @@ if (isset($opt['deploy'])) {
         exit($r['ok'] ? 0 : 1);
     }
     $label = ['live_error' => '公開中の記事のエラー', 'page' => '固定ページのエラー', 'index' => 'index.json の問題',
-        'newly_blocked' => '今回のデプロイで表示されなくなる記事（前回デプロイ時は表示できた）'];
+        'newly_blocked' => '今回のデプロイで表示されなくなる記事（前回デプロイ時は表示できた）', 'sample' => 'サンプル記事'];
     echo "【{$site->slug}】デプロイ前の確認\n";
     if ($r['blockers'] !== []) {
         echo "\n■ アップロードを止めます\n";

@@ -22,6 +22,11 @@ docs/deploy-sakura-winscp.md と、deploy/ 配下のスクリプトを作成し�
   パスワードや秘密鍵はリポジトリに含めないこと（.gitignore にも追加する）
 
 ### 3. アップロード
+- 初回のアップロードの前に、サンプル記事を削除する
+  - `php tools/remove-samples.php <slug> --dry-run` で削除する記事と、サンプルへのリンクが残っている記事を確認する
+  - `php tools/remove-samples.php <slug>` で削除する（index.json と state/live.json も作り直される）。リンクが残っていれば直す
+  - 削除と state/live.json の変更を git にコミットする
+  - サンプル記事（sample-）が published のままだと、validate --deploy がアップロードを止める
 - 初回のアップロード
 - 2回目以降の差分同期（ローカルからリモートへの一方向）
 - 除外するもの：.git、.gitignore、.claude、deploy（last-deployed/ を含む）、docs、prompts、tests、ideas.yml、keywords.yml、cache/ の中身（ただし下記を除く）
@@ -33,6 +38,7 @@ docs/deploy-sakura-winscp.md と、deploy/ 配下のスクリプトを作成し�
 - トップ、記事、カテゴリ、タグ、検索、ツールページ、404 の表示
 - sitemap.xml と robots.txt
 - 未来日付の記事が表示されないこと
+- サンプル記事（/posts/sample-…/）が表示されないこと
 - sites/<slug>/cache/index.json がアップロードされていること（無いと記事が 503 になる）
 - 本番サーバーに MF_ENV=development を設定していないこと（未設定なら本番モード）
 - site.yml、content/、cache/、state/ に Web からアクセスできないこと

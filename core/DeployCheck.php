@@ -14,10 +14,15 @@ namespace MF;
  *   「ブロックされておらず status=published」だったのに、今回はブロックされる記事
  *   （live.json に記録される前にサーバー側で表示が始まった記事を、編集ミスで消す事故を防ぐ）
  *
+ * - サンプル記事（slug が sample- で始まる）が status=published になっている（tools/remove-samples で消す）
+ *
  * draft・予約中の記事のエラーは一覧に出すだけで、アップロードは止めない（index.json で止まっているため公開されない）。
  */
 final class DeployCheck
 {
+    /** サンプル記事の slug の接頭辞。本番には出さない */
+    public const SAMPLE_PREFIX = 'sample-';
+
     /**
      * @param string|null $lastDeployedIndex 前回デプロイした index.json の控え。無ければ比較しない
      * @return array{
@@ -54,6 +59,14 @@ final class DeployCheck
             }
             if ($p['errors'] !== []) {
                 $pending[] = ['target' => $p['file'], 'status' => self::state($p, $now), 'reasons' => $p['errors']];
+            }
+        }
+
+        // 2b. サンプル記事を本番に出さない（予約中・エラーでも published なら止める）
+        foreach ($posts as $p) {
+            if (str_starts_with($p['slug'], self::SAMPLE_PREFIX) && $p['status'] === 'published') {
+                $blockers[] = ['type' => 'sample', 'target' => $p['file'], 'reasons' => [
+                    'サンプル記事が status=published です。php tools/remove-samples.php ' . $site->slug . ' で削除するか、status を draft にしてください']];
             }
         }
 

@@ -228,6 +228,7 @@ validate: {}               # 任意。閾値の上書き（min_chars: 1000、sta
 | `check-links <slug>` | 記事・固定ページ・ツールページの外部リンクに HEAD（だめなら GET）を送り、4xx/5xx・タイムアウト・リダイレクト先を一覧にする |
 | `ideas <slug> list\|coverage\|add\|start\|finish` | ideas.yml の追記と状態の更新（スキルが使う。add は類似を確認してから追記する） |
 | `list-posts <slug>` | 既存記事のタイトル・カテゴリ・タグ・キーワードを index.json から一覧にする |
+| `remove-samples <slug> [--dry-run]` | サンプル記事（sample-）を削除して index.json と live.json を作り直す。残る記事・固定ページにサンプルへのリンクがあれば一覧にする。本番への初回アップロードの前に実行する |
 | `changed-files` | 前回のデプロイ（deploy/last-deploy.txt）以降に更新されたアップロード対象のファイルを一覧にする |
 
 ### validate のチェック項目
@@ -254,6 +255,7 @@ validate: {}               # 任意。閾値の上書き（min_chars: 1000、sta
   - index.json の生成に失敗した、または読めない
   - 今回のデプロイで表示されなくなる記事：前回デプロイした index.json の控え（deploy/last-deployed/<slug>.index.json）では
     「ブロックされておらず status=published」だったのに、今回はブロックされる記事。対象と理由を一覧で表示する
+  - サンプル記事（slug が sample- で始まる）が status=published になっている。tools/remove-samples で削除する
 - draft・予約中の記事のエラーは一覧を表示するだけで、アップロードは続ける
 - 記事ファイルの削除や draft への変更で表示されなくなる記事は、意図した変更として一覧に出すだけにする
 - 控えは、アップロード成功後に tools/mark-deployed で更新する。控えがない初回は比較しない
