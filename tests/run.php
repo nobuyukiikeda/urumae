@@ -330,6 +330,64 @@ foreach (['x1', 'x2', 'x3'] as $i => $slug) {
 $plan = (new Scheduler($s, new PostRepository($s)))->plan('2027-03-01', '09:00', strtotime('2027-02-01'));
 ok(array_map(static fn($r) => substr($r['published_at'], 0, 16), $plan) === ['2027-03-01T09:00', '2027-03-01T10:00', '2027-03-02T09:00'], 'publish_per_day=2 なら1日2本（時刻を1時間ずらす）');
 
+// ================================================================ 5b. 初日の例外（launch）
+group('初日の例外（launch: { date, count }）');
+$launchDrafts = static function (Site $s, int $n): void {
+    $words = ['金貨', '銀食器', 'インゴット', '喜平', '指輪', '時計', '歯科', '仏具'];
+    for ($i = 0; $i < $n; $i++) {
+        writePost($s, "ld-{$i}", ['title' => "下書き{$i} {$words[$i]}", 'status' => 'draft', 'published_at' => null]);
+    }
+};
+$hm = static fn(array $plan) => array_map(static fn($r) => substr($r['published_at'], 0, 16), $plan);
+
+// schedule：launch.date の日に count 本、翌日から1日1本
+$s = makeSite('launch1', ['launch' => ['date' => '2027-04-01', 'count' => 3]]);
+$launchDrafts($s, 5);
+$plan = (new Scheduler($s, new PostRepository($s)))->plan('2027-04-01', '08:00', strtotime('2027-03-31 12:00'));
+ok($hm($plan) === ['2027-04-01T08:00', '2027-04-01T08:01', '2027-04-01T08:02', '2027-04-02T08:00', '2027-04-03T08:00'],
+    '初日は count 本（同じ時刻から1分ずつ）、翌日から1日1本（' . implode(', ', $hm($plan)) . '）');
+
+// 引用符付きの日付でも同じ。開始日が launch.date より前なら、その日までは1日1本
+$s = makeSite('launch2', ['launch' => ['date' => '2027-04-03', 'count' => 3]]);
+file_put_contents($s->dir . '/site.yml', str_replace("date: '2027-04-03'", 'date: 2027-04-03', (string)file_get_contents($s->dir . '/site.yml')));
+$s = new Site($s->dir);
+ok($s->launch() === ['date' => '2027-04-03', 'count' => 3], '引用符なしの日付（YAML のタイムスタンプ）も読める');
+$launchDrafts($s, 6);
+$plan = (new Scheduler($s, new PostRepository($s)))->plan('2027-04-01', '08:00', strtotime('2027-03-31 12:00'));
+ok($hm($plan) === ['2027-04-01T08:00', '2027-04-02T08:00', '2027-04-03T08:00', '2027-04-03T08:01', '2027-04-03T08:02', '2027-04-04T08:00'],
+    'launch.date より前の日は1日1本のまま（' . implode(', ', $hm($plan)) . '）');
+
+// 過去の launch.date は新しい割り振りに効かない
+$s = makeSite('launch3', ['launch' => ['date' => '2027-03-01', 'count' => 10]]);
+$launchDrafts($s, 3);
+$plan = (new Scheduler($s, new PostRepository($s)))->plan('2027-04-01', '08:00', strtotime('2027-03-31 12:00'));
+ok($hm($plan) === ['2027-04-01T08:00', '2027-04-02T08:00', '2027-04-03T08:00'], '過去の launch.date は割り振りに使わない');
+ok($s->dayLimit('2027-03-01', '2027-03-31') === 1 && $s->dayLimit('2027-03-01') === 10, 'dayLimit：今日を渡すと過去の launch は 1、渡さなければ 10');
+
+// validate：launch.date の日は count 本まで、それ以外の日は publish_per_day
+$s = makeSite('launch4', ['launch' => ['date' => '2027-05-01', 'count' => 3]]);
+foreach (['金貨', '銀食器', 'インゴット', '喜平'] as $i => $w) {
+    writePost($s, "lv-{$i}", ['title' => "初日の記事{$i} {$w}", 'published_at' => sprintf('2027-05-01T08:%02d:00+09:00', $i)]);
+}
+writePost($s, 'lv-next-1', ['title' => '翌日の記事 指輪', 'published_at' => '2027-05-02T08:00:00+09:00']);
+writePost($s, 'lv-next-2', ['title' => '翌日の記事2 時計', 'published_at' => '2027-05-02T09:00:00+09:00']);
+$all = bySlug((new PostRepository($s, NOW))->rebuild());
+ok($all['lv-0']['errors'] === [] && $all['lv-1']['errors'] === [] && $all['lv-2']['errors'] === [], 'launch.date の日は count（3）本までエラーなし');
+ok(has(implode('', $all['lv-3']['errors']), 'launch.count（3）を超えています'), '初日の count+1 本目 → エラー');
+ok($all['lv-next-1']['errors'] === [] && has(implode('', $all['lv-next-2']['errors']), 'publish_per_day（1）'), '翌日は publish_per_day のまま');
+
+// launch.date が過ぎて index を作り直しても、初日に公開した記事は止まらない
+$all = bySlug((new PostRepository($s, strtotime('2027-06-01')))->rebuild());
+ok($all['lv-0']['errors'] === [] && $all['lv-2']['errors'] === [], 'launch.date を過ぎて再生成しても、初日の記事はエラーにならない');
+
+// 書式が正しくない launch は使わず、警告する
+$s = makeSite('launch5', ['launch' => ['date' => '4月1日', 'count' => 10]]);
+ok($s->launch() === null && $s->dayLimit('2027-04-01') === 1, '書式が正しくない launch は使わない');
+writePost($s, 'lw', ['title' => '警告確認']);
+ok(has(implode("\n", MF\Validator::siteWarnings($s, (new PostRepository($s, NOW))->rebuild())), 'launch の書式が正しくない'), '書式が正しくない launch → サイト単位の警告');
+$s = makeSite('launch6', ['launch' => ['date' => '2027-04-01', 'count' => 0]]);
+ok($s->launch() === null, 'count が 0 の launch は使わない');
+
 // ================================================================ 6. エスケープ
 group('出力のエスケープ');
 $s = makeSite('escape', ['name' => 'サイト<b>名</b>']);

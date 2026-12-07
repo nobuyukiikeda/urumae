@@ -6,6 +6,7 @@ namespace MF;
 /**
  * schedule：validate を通過し quality が合格している draft に、
  * 1日 publish_per_day 本ずつ日付を割り振って published にする。予約済みの日は空き枠だけ使う。
+ * site.yml の launch.date の日だけ launch.count 本まで（launch.date が今日より前なら使わない）。
  */
 final class Scheduler
 {
@@ -46,19 +47,25 @@ final class Scheduler
             $p['status'] === 'draft' && $p['errors'] === [] && $p['quality_total'] >= $threshold));
         usort($candidates, static fn($a, $b) => $a['file'] <=> $b['file']);
 
+        // launch.date の日だけ launch.count 本まで。今日より前の launch.date は使わない
+        $today = date('Y-m-d', $now);
+        $launch = $this->site->launch();
+
         $plan = [];
         $day = new \DateTimeImmutable($startDate . ' ' . $time . ':00');
         foreach ($candidates as $p) {
             for ($guard = 0; $guard < 3660; $guard++) {
                 $d = $day->format('Y-m-d');
-                if (($used[$d] ?? 0) < $perDay) {
+                if (($used[$d] ?? 0) < $this->site->dayLimit($d, $today)) {
                     break;
                 }
                 $day = $day->modify('+1 day');
             }
             $d = $day->format('Y-m-d');
-            // 1日に複数本のときは1時間ずつずらす
-            $at = $day->modify('+' . ($used[$d] ?? 0) . ' hour');
+            $n = $used[$d] ?? 0;
+            // 1日に複数本のときは1時間ずつずらす。初日（launch.date）は同じ時刻に出すため1分ずつ（並び順を決めるため）
+            $isLaunch = $launch !== null && $d === $launch['date'] && $this->site->dayLimit($d, $today) > $perDay;
+            $at = $day->modify('+' . $n . ($isLaunch ? ' minute' : ' hour'));
             $used[$d] = ($used[$d] ?? 0) + 1;
             $plan[] = ['file' => $p['file'], 'slug' => $p['slug'], 'title' => $p['title'], 'published_at' => $at->format('c')];
         }

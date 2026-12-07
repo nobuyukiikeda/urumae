@@ -54,6 +54,20 @@ final class Validator
     public static function siteWarnings(Site $site, array $posts): array
     {
         $opt = self::options($site);
+        $out = [];
+        if ($site->get('launch') !== null && $site->launch() === null) {
+            $out[] = 'site.yml の launch の書式が正しくないため、初日の例外を使いません（launch: { date: YYYY-MM-DD, count: 1 以上の整数 }）';
+        }
+        return array_merge($out, self::standardRatioWarnings($site, $posts, $opt));
+    }
+
+    /**
+     * @param list<array<string,mixed>> $posts
+     * @param array<string,mixed> $opt
+     * @return list<string>
+     */
+    private static function standardRatioWarnings(Site $site, array $posts, array $opt): array
+    {
         $shown = array_values(array_filter($posts, static fn($p) => ($p['status'] ?? '') === 'published'
             && ($p['published_ts'] ?? null) !== null && ($p['errors'] ?? []) === []));
         if ($shown === []) {
@@ -259,8 +273,13 @@ final class Validator
             if ($p['status'] === 'published' && $p['published_ts'] !== null) {
                 $day = date('Y-m-d', $p['published_ts']);
                 $perDayCount[$day] = ($perDayCount[$day] ?? 0) + 1;
-                if ($perDayCount[$day] > $perDay) {
-                    $err($p, "{$day} の公開本数が publish_per_day（{$perDay}）を超えています");
+                // launch.date の日は launch.count まで。過ぎた後も、その日に公開した記事は有効のまま
+                // （割り振り直しに効かないことは Scheduler 側で守る）
+                $limit = $site->dayLimit($day);
+                if ($perDayCount[$day] > $limit) {
+                    $err($p, $limit > $perDay
+                        ? "{$day} の公開本数が launch.count（{$limit}）を超えています"
+                        : "{$day} の公開本数が publish_per_day（{$perDay}）を超えています");
                 }
             }
 

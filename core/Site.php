@@ -135,6 +135,46 @@ final class Site
         return max(1, (int)$this->get('publish_per_day', 1));
     }
 
+    /**
+     * 初日だけ公開本数を増やす例外（site.yml の launch: { date: YYYY-MM-DD, count: N }）。
+     * 書式が正しくなければ null（Validator::siteWarnings で警告する）。
+     * @return array{date:string,count:int}|null
+     */
+    public function launch(): ?array
+    {
+        $l = $this->get('launch');
+        if (!is_array($l)) {
+            return null;
+        }
+        $d = $l['date'] ?? null;
+        // YAML は引用符なしの日付を UTC 0時のタイムスタンプとして読む
+        if (is_int($d)) {
+            $d = gmdate('Y-m-d', $d);
+        }
+        if ($d instanceof \DateTimeInterface) {
+            $d = $d->format('Y-m-d');
+        }
+        $c = $l['count'] ?? null;
+        if (!is_string($d) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $d) || !strtotime($d) || !is_int($c) || $c < 1) {
+            return null;
+        }
+        return ['date' => $d, 'count' => $c];
+    }
+
+    /**
+     * その日に公開できる本数。launch.date の日だけ launch.count（publish_per_day より少なければ publish_per_day）。
+     * $today を渡すと、launch.date が $today より前のときは例外を使わない（新しい割り振り用）。
+     */
+    public function dayLimit(string $day, ?string $today = null): int
+    {
+        $perDay = $this->publishPerDay();
+        $l = $this->launch();
+        if ($l === null || $day !== $l['date'] || ($today !== null && $l['date'] < $today)) {
+            return $perDay;
+        }
+        return max($perDay, $l['count']);
+    }
+
     public function qualityThreshold(): int
     {
         return (int)$this->get('quality_threshold', 15);
