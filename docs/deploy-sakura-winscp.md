@@ -318,7 +318,84 @@ php tools/smoke-test.php kikinzoku --initial-url=https://アカウント名.saku
 
 使う記事・カテゴリ・タグは、ローカルの `cache/index.json`（アップロードしたもの）から選びます。
 
-### 4-2. smoke-test では確かめられないこと（目で見る）
+### 4-2. [NG] が出たときの、主な原因と直し方
+
+[NG] の行には、確かめた URL と結果（`HTTP 500`、`HTTP 302 → …`、`接続できません` など）が出ます。上から順に直してください
+（https や公開フォルダが直っていないと、後ろの項目もまとめて NG になります）。直したら smoke-test だけを実行し直せば確かめられます。
+
+```
+php tools/smoke-test.php kikinzoku --initial-url=https://アカウント名.sakura.ne.jp/media-factory
+```
+
+**どの項目でも「接続できません」**
+
+| 主な原因 | 直し方 |
+|---|---|
+| ドメインの DNS がまだ浸透していない（ドメインを追加した直後） | 数時間〜1日待ってから実行し直す。ブラウザで `https://kin-urumae.com/` が開けるかも確かめる |
+| SSL 証明書がまだ発行されていない（`SSL certificate problem` など） | 1-3 で証明書の状態が「発行済み」になるまで待つ |
+| 手元の PHP に curl の証明書の設定がない（`unable to get local issuer certificate`） | `--cainfo=C:\path\to\cacert.pem` を付けて実行する（さくら側の問題ではない） |
+
+**「トップ が 200」などのページの項目（https のページ）**
+
+| 結果 | 主な原因 | 直し方 |
+|---|---|---|
+| `HTTP 404`（すべてのページ） | 公開フォルダが `/media-factory/sites/kikinzoku/public` になっていない | 1-2 の公開フォルダの設定を直す |
+| `HTTP 403`（すべてのページ） | 公開フォルダが親の `.htaccess`（`Require all denied`）を継承している。`public/.htaccess` がアップロードされていない | `public/.htaccess` がサーバーにあるか WinSCP で確かめる。無ければ deploy.bat を実行し直す |
+| `HTTP 500`（すべてのページ） | PHP のバージョンが 8.3 未満、または .htaccess に使えない書き方がある | 1-4 で PHP 8.3 以上にする。コントロールパネルのエラーログ（ログファイル）を見る |
+| `HTTP 503`（すべてのページ） | サーバーに `sites/kikinzoku/cache/index.json` が無い（本番モードでは index.json を作らず 503 を返す） | deploy.bat を実行し直す（build-index で作った index.json がアップロードされる） |
+| `HTTP 500`（記事など一部のページ） | `cache/index.json` が古い・壊れている、パーミッションが違う | deploy.bat を実行し直す（build-index からやり直す）。3-3 のパーミッションを確かめる |
+| `HTTP 404`（記事・カテゴリ・タグ） | 手元の記事がアップロードされていない、または手元とサーバーの index.json が違う | deploy-preview.bat で差分を確かめ、deploy.bat を実行し直す |
+| `HTTP 301 → https://kin-urumae.com/…`（https なのに転送される） | https 判定のヘッダー `X-Sakura-Forwarded-For` が届いていない | 下の「http → https」の項目を参照 |
+| `HTTP 301 → https://kin-urumae.com/…`（パスが同じで転送が続く） | site.yml の `domain` と実際のドメインが違う（`www.` の有無など） | site.yml の `domain` を実際に使うドメインに合わせ、deploy.bat を実行し直す |
+| sitemap.xml、robots.txt だけ `HTTP 404` | 同じ名前の静的ファイルが `public/` に置かれていない（置くと PHP の出力より優先される）こと、もしくは古いファイルが残っている | `public/` に sitemap.xml・robots.txt を置かない。サーバーに残っていれば WinSCP で消す |
+| ツールだけ `HTTP 404` | site.yml の `tools:` の slug と `content/tools/` のファイル名が違う | site.yml とツールのファイル名を合わせる |
+
+**「http → https の 301」「http → https の 301 が1回だけ」**
+
+| 結果 | 主な原因 | 直し方 |
+|---|---|---|
+| `HTTP 200`（転送されない） | `public/.htaccess` の転送の3行が効いていない（mod_rewrite が無効、.htaccess が無い） | `public/.htaccess` がサーバーにあるか確かめる |
+| `HTTP 302` | コントロールパネルの「HTTPS転送設定」や「常時SSL化」が有効になっている | コントロールパネル側の設定を無効にする（1-3。.htaccess は git で管理する） |
+| 転送先が `HTTP 301` に戻る（ループ） | https のアクセスにも `X-Sakura-Forwarded-For` が付かなくなった（さくらの仕様変更など）。コントロールパネルが .htaccess を書き換えた | WinSCP でサーバーの `public/.htaccess` を開き、手元と同じか確かめる。同じなら、転送の条件（1-3 の3行）をさくらの最新のマニュアルに合わせて直す |
+| Location が `https://kin-urumae.com/` で始まらない | site.yml の `domain` が違う | site.yml の `domain` を直す |
+
+**「初期ドメイン経由 → 本来のドメインへ 301」**
+
+| 結果 | 主な原因 | 直し方 |
+|---|---|---|
+| `HTTP 200` | MF_ENV=development がサーバーで設定されている（開発モードでは転送しない） | 1-6。.htaccess などに `SetEnv MF_ENV development` が無いか確かめる |
+| `HTTP 404` | `INITIAL_URL` が違う（アカウント名・フォルダ名）、またはキットの置き場所が `www/media-factory` ではない | deploy.local.conf の `INITIAL_URL` を `https://アカウント名.sakura.ne.jp/media-factory` の形に直す |
+| `HTTP 403` | 1-1 の場所に置いていない、または `public/.htaccess` の `Require all granted` が無い | `public/.htaccess` がサーバーにあるか確かめる |
+
+**「中身が見えない（403 か 404）」**
+
+ここが NG のときは、**設定ファイルや非公開の記事が誰でも見られる状態**です。最優先で直してください。
+
+| 結果 | 主な原因 | 直し方 |
+|---|---|---|
+| `HTTP 200`（`中身が返っています: …`） | 拒否用の `.htaccess`（`Require all denied`）がサーバーに無い。WinSCP の除外設定で消えた | WinSCP でそのフォルダに `.htaccess` があるか確かめる。無ければ deploy.bat を実行し直す。それでも無ければ `deploy/winscp-sync.txt` の `-filemask` に `.htaccess` が含まれていないか確かめる |
+| `HTTP 500` | `.htaccess` の `Require` がサーバーで使えない | コントロールパネルのエラーログを見る |
+
+**「…が 404」（存在しない記事、予約中・ブロック中の記事、サンプル記事）**
+
+| 結果 | 主な原因 | 直し方 |
+|---|---|---|
+| `HTTP 200`（予約中・ブロック中） | サーバーの `cache/index.json` が手元と違う（古い index.json が残っている） | deploy.bat を実行し直す。公開日時の直前に実行した場合は、その間に公開日時を過ぎただけのこともある（もう一度 smoke-test を実行すると、この項目から外れる） |
+| `HTTP 200`（サンプル記事） | サンプル記事を削除しないままアップロードした | 3-1 の remove-samples を実行し、deploy.bat を実行し直す（同期で、サーバーの記事ファイルも消える） |
+| `HTTP 200`（存在しない記事） | 404 のページを 200 で返している | `core/` が手元と同じか確かめる（deploy.bat を実行し直す） |
+
+**「広告 none：…に adsbygoogle が無い」**
+
+| 結果 | 主な原因 | 直し方 |
+|---|---|---|
+| `広告のタグが含まれています` | site.yml の `ads.mode` が none なのに、テンプレートや記事本文に広告のタグを直接書いている。サーバーの site.yml が古い | 記事やテンプレートを `adsbygoogle` で検索して消す。deploy.bat を実行し直す |
+
+**[--]（確かめていない）について**
+
+[--] は NG ではありません。`INITIAL_URL` が未設定、公開中の記事が無い、予約中の記事が無い、などで確かめられなかった項目です。
+初回は、`INITIAL_URL` を設定して、初期ドメイン経由の項目が [--] にならないようにしてください。
+
+### 4-3. smoke-test では確かめられないこと（目で見る）
 
 - [ ] トップ・記事・ツールページの見た目（スマートフォンとパソコンの両方で、崩れ・文字化けがないか）
 - [ ] 記事中の、まだ公開されていない記事へのリンクが文字だけになっている
