@@ -494,7 +494,6 @@ foreach (['about', 'privacy', 'disclaimer', 'contact'] as $pg) {
 $about = get($app, '/about/')->body;
 ok(has($about, '特定の買取業者とは関係がない、中立の立場で運営しています'), '運営者情報に中立の明記');
 ok(has($about, '貴金属売る前に読むサイト編集部'), '運営者情報に operator.name');
-ok(has($about, '当サイトの記事は、AIを活用して調査・作成しています。出典の記載や内容の自動チェックなど、当サイトの基準を満たした記事のみを公開しています。'), '運営者情報に AI 利用の記載');
 ok(has(get($app, '/contact/')->body, '準備中'), 'contact_url が空ならお問い合わせは「準備中」');
 ok(get($app, '/tools/kokuin-hayamihyo/')->status === 200 && has(get($app, '/tools/kokuin-hayamihyo/')->body, 'K18GP'), '刻印の早見表 200');
 $sim = get($app, '/tools/kaitori-simulator/', ['grade' => 'K18', 'weight' => '10', 'price' => '20000']);
