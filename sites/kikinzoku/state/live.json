@@ -1,14 +1,5 @@
 {
     "version": 1,
     "note": "一度公開状態になった記事の記録。build-index・validate・schedule が更新する。手で編集しない。記事ファイルを消したときだけ削除される。",
-    "posts": {
-        "sample-kokuin-mikata": {
-            "live_since": "2026-12-01T08:00:00+09:00",
-            "file": "content/posts/2026/sample-kokuin-mikata.md"
-        },
-        "sample-tesuryo-kakunin": {
-            "live_since": "2026-12-03T08:00:00+09:00",
-            "file": "content/posts/2026/sample-tesuryo-kakunin.md"
-        }
-    }
+    "posts": {}
 }
