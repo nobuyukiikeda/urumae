@@ -41,6 +41,20 @@ prompts/phase3_deploy.md       フェーズ3：デプロイ手順書とスクリ
 deploy\deploy.bat             WinSCP で同期
 ```
 
+## Claude Code スキル（フェーズ2で作成、.claude/skills/）
+
+| スキル | すること | 主に使うツール |
+|---|---|---|
+| `/new-site <slug> <テーマ>` | 雛形を作り、コンセプト・ペルソナ・カテゴリ・キーワード・固定ページを書く。検索数は推測せず、貼り付けてもらってから priority を調整する | new-site、build-index、validate |
+| `/plan-ideas <slug> [件数]` | 「キーワード × 切り口 × 顕在/潜在」でネタを作り、ideas.yml に追記する。切り口が尽きたら提案して止まる（keywords.yml は変えない） | ideas（coverage・add）、list-posts |
+| `/write-articles <slug> <本数>` | 調査・執筆・セルフチェック（4項目×5点）をして draft で保存する。公開はしない | ideas（start・finish）、validate |
+| `/publish-plan <slug>` | validate → schedule --dry-run → 承認 → 本実行 | validate、schedule |
+| `/deploy-prep` | 全サイトで build-index と validate --deploy、live.json のコミット案内、変更ファイルの一覧 | build-index、validate --deploy、changed-files |
+
+各スキルは SKILL.md を短くし、採点基準や書き方は別ファイル（write-articles/scoring.md、writing.md など）に分けています。
+既存記事の把握は index.json（list-posts）で行い、記事の本文は全件読み込みません。
+publish-plan と deploy-prep は、ユーザーが呼んだときだけ動きます（Claude が自動で呼びません）。
+
 ---
 
 # エンジン（フェーズ1で実装）
@@ -135,13 +149,16 @@ php -S localhost:8080 -t sites/kikinzoku/public sites/kikinzoku/public/index.php
 | `php tools/build-index.php <slug>` | validate を実行して cache/index.json を作り直し、state/live.json を更新する（アップロード前に必ず実行） |
 | `php tools/validate.php <slug> [--json] [--quiet]` | エラーと警告を出す。エラーがあれば終了コード 1 |
 | `php tools/validate.php <slug> --deploy [--last-deployed=path]` | アップロードしてよいかを判定する（下記）。止めるべき問題があるときだけ終了コード 1 |
-| `php tools/mark-deployed.php <slug>\|--all` | アップロード成功後に、index.json を `deploy/last-deployed/<slug>.index.json` に控える（deploy.bat が実行する） |
+| `php tools/mark-deployed.php <slug>\|--all` | アップロード成功後に、index.json を `deploy/last-deployed/<slug>.index.json` に控え、`deploy/last-deploy.txt` に日時を書く（deploy.bat が実行する） |
 | `php tools/similar.php <slug> "<タイトル案>" [--min=0.3]` | 既存の記事と ideas.yml のネタから、似ているものを出す |
 | `php tools/schedule.php <slug> --start=YYYY-MM-DD --time=08:00 [--dry-run]` | 合格した draft に、1日 publish_per_day 本ずつ日付を割り振る |
 | `php tools/stats.php <slug> [--json]` | 公開済み・予約済み・draft の本数、月別、カテゴリ別の集計 |
 | `php tools/export-wxr.php <slug> [--out=file.xml] [--all]` | WordPress の WXR 形式で書き出す |
 | `php tools/redirect-map.php <slug> <新ドメイン> [--keep-paths]` | 移転用の 301 を .htaccess 形式で出力する |
 | `php tools/check-links.php <slug> [--timeout=10] [--cainfo=path] [--json]` | 記事（draft・予約を含む）・固定ページ・ツールページの外部リンクを HEAD（だめなら GET）で確認し、4xx/5xx・タイムアウト・接続エラー・リダイレクト先を一覧にする。問題があれば終了コード 1 |
+| `php tools/ideas.php <slug> list\|coverage\|add\|start\|finish …` | ideas.yml（記事ネタ）の追記・状態の更新。add は既存の記事・ネタとの類似を確認し、似すぎなら終了コード 2、似たものがあれば 3 で止まる。start は status=writing にして draft の雛形を作る |
+| `php tools/list-posts.php <slug> [--status=] [--category=] [--json]` | 既存記事を index.json から1行ずつ出す（本文は読まない） |
+| `php tools/changed-files.php [--since=日時] [--json]` | 前回のデプロイ（deploy/last-deploy.txt）以降に更新された、アップロード対象のファイルを一覧にする |
 
 validate は、固定ページの slug が予約済みのパス（posts、category、tag、tools、search、sitemap、rss、feed など）と衝突していないかも確認します。衝突したページは表示されません。
 

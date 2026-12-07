@@ -6,8 +6,6 @@ declare(strict_types=1);
 require dirname(__DIR__) . '/core/php_check.php';
 require __DIR__ . '/_cli.php';
 
-use Symfony\Component\Yaml\Yaml;
-
 [$pos, $opt] = mf_args($argv);
 $site = mf_site($pos[0] ?? null, 'php tools/similar.php <slug> "<タイトル案>"');
 $title = MF\Text::trim($pos[1] ?? '');
@@ -17,28 +15,7 @@ if ($title === '') {
 $limit = max(1, (int)($opt['limit'] ?? 10));
 $min = (float)($opt['min'] ?? 0.3);
 
-$rows = [];
-foreach ((new MF\PostRepository($site))->all() as $p) {
-    $rows[] = ['kind' => 'post', 'id' => $p['slug'], 'status' => $p['status'], 'title' => $p['title']];
-}
-$ideasFile = $site->dir . '/ideas.yml';
-if (is_file($ideasFile)) {
-    $ideas = (array)((Yaml::parseFile($ideasFile) ?? [])['ideas'] ?? []);
-    foreach ($ideas as $i => $idea) {
-        if (is_array($idea) && !empty($idea['title'])) {
-            $rows[] = ['kind' => 'idea', 'id' => (string)($idea['slug'] ?? '#' . ($i + 1)), 'status' => (string)($idea['status'] ?? 'idea'),
-                'title' => (string)$idea['title']];
-        }
-    }
-}
-foreach ($rows as &$r) {
-    $r['score'] = round(MF\Similarity::coverage($title, $r['title']), 3);
-    $r['jaccard'] = round(MF\Similarity::score($title, $r['title']), 3);
-}
-unset($r);
-$rows = array_values(array_filter($rows, static fn($r) => $r['score'] >= $min));
-usort($rows, static fn($a, $b) => $b['score'] <=> $a['score']);
-$rows = array_slice($rows, 0, $limit);
+$rows = array_slice((new MF\Ideas($site))->similar($title, null, null, null, $min), 0, $limit);
 
 if (isset($opt['json'])) {
     echo json_encode($rows, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR), "\n";

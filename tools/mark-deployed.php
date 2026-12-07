@@ -33,4 +33,12 @@ foreach ($slugs as $slug) {
     }
     echo "控えを更新しました: deploy/last-deployed/{$slug}.index.json\n";
 }
+if ($failed === 0) {
+    // 前回のデプロイ日時（tools/changed-files.php が使う）
+    if (file_put_contents(MF_ROOT . '/deploy/last-deploy.txt', date('c') . "\n") === false) {
+        fwrite(STDERR, "deploy/last-deploy.txt を書き込めません\n");
+        exit(1);
+    }
+    echo "deploy/last-deploy.txt を更新しました\n";
+}
 exit($failed > 0 ? 1 : 0);

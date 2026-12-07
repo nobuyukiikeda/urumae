@@ -806,7 +806,69 @@ $idx = bySlug((new PostRepository($s, NOW))->rebuild());
 ok(has(implode('', $idx['sjis']['errors'] ?? []), 'UTF-8 ではありません'), 'UTF-8 でない記事ファイルは、壊れずに「UTF-8 ではありません」のエラーになる');
 ok(get(new App($s, NOW), '/')->status === 200, 'そのファイルがあってもサイトは表示できる');
 
-// ================================================================ 16. PHP の警告
+// ================================================================ 16. スキル用の補助ツール
+group('quality の採点（各0〜5の整数、total は4項目の合計）');
+$s = makeSite('quality');
+writePost($s, 'q-ok', ['quality' => ['intent' => 5, 'originality' => 4, 'accuracy' => 4, 'readability' => 4, 'total' => 17]]);
+writePost($s, 'q-sum', ['quality' => ['intent' => 5, 'originality' => 4, 'accuracy' => 4, 'readability' => 4, 'total' => 19]]);
+writePost($s, 'q-range', ['quality' => ['intent' => 6, 'originality' => 4, 'accuracy' => 4, 'readability' => 4, 'total' => 18]]);
+$idx = bySlug((new PostRepository($s, NOW))->rebuild());
+ok($idx['q-ok']['errors'] === [], '合計が合っていればエラーなし');
+ok(has(implode('', $idx['q-sum']['errors']), '4項目の合計（17）と一致しません'), 'total が4項目の合計と違えばエラー');
+ok(has(implode('', $idx['q-range']['errors']), 'quality.intent は 0〜5 の整数'), '5点を超える採点はエラー');
+
+group('ideas.yml の読み書きと tools/ideas.php');
+$ideaSlug = 'zz-test-ideas-' . getmypid();
+$ideaDir = MF_ROOT . '/sites/' . $ideaSlug;
+register_shutdown_function(static fn() => rrmdir($ideaDir));
+$tmpSite = makeSite('ideas-src');
+rename($tmpSite->dir, $ideaDir);
+file_put_contents($ideaDir . '/keywords.yml', "angles: [悩み・疑問, 手順, 比較]\nkeywords:\n  item:\n    - { kw: 喜平ネックレス 売る, priority: high }\n    - { kw: 片方 ピアス 売る, priority: mid }\n  zeikin:\n    - { kw: 金 売却 税金, priority: mid }\n");
+file_put_contents($ideaDir . '/ideas.yml', "# テスト用のコメント\nideas: []\n");
+$s = new Site($ideaDir);
+writePost($s, 'kihei-uru', ['title' => '喜平ネックレスを売る前に確認したい3つのこと', 'keyword' => '喜平ネックレス 売る', 'angle' => '手順']);
+$ideasCli = static function (string $args) use ($ideaSlug): array {
+    exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(MF_ROOT . '/tools/ideas.php') . ' ' . $ideaSlug . ' ' . $args . ' 2>&1', $out, $code);
+    return [$code, implode("\n", $out)];
+};
+[$code, $out] = $ideasCli('add --title="片方だけのピアスは売れる？買取の可否と出し方" --keyword="片方 ピアス 売る" --angle=悩み・疑問 --layer=潜在 --category=item');
+ok($code === 0 && has($out, '#1'), 'add でネタを追加できる（#1）');
+[$code, $out] = $ideasCli('add --title="喜平ネックレスを売る前に確認したい3つのこと" --keyword="喜平ネックレス 売る" --angle=手順 --layer=顕在 --category=item');
+ok($code === 2, '既存記事と同じタイトルは追加しない（終了コード 2）');
+[$code, $out] = $ideasCli('add --title="喜平ネックレスを売る前に確認したいこと" --keyword="喜平ネックレス 売る" --angle=比較 --layer=顕在 --category=item');
+ok($code === 2 || $code === 3, '既存記事に近いタイトルは追加せず止まる（終了コード 2 か 3）');
+[$code, $out] = $ideasCli('add --title="金を売ったら税金はかかる？" --keyword="金 売却 税金" --angle=比較 --layer=顕在 --category=zeikin --type=column');
+ok($code === 0 && has($out, 'research'), 'research 扱いのカテゴリは type が research になる');
+[$code, $out] = $ideasCli('add --title="プラチナの相場の見方" --keyword="プラチナ 相場" --angle=比較 --layer=顕在 --category=item');
+ok($code === 1 && has($out, 'keywords.yml にありません'), 'keywords.yml にないキーワードは追加しない（keywords.yml は変えない）');
+$ideasList = (new MF\Ideas($s))->load();
+ok(count($ideasList) === 2 && $ideasList[1]['type'] === 'research' && $ideasList[1]['status'] === 'idea', 'ideas.yml に2件、status=idea で保存される');
+ok(str_starts_with((string)file_get_contents($ideaDir . '/ideas.yml'), "# テスト用のコメント\n"), 'ideas.yml の先頭のコメントを残す');
+[$code, $out] = $ideasCli('start 1 --slug=kihei-uru');
+ok($code === 1 && has($out, '既に使われています'), '既存記事の slug では着手できない');
+[$code, $out] = $ideasCli('start 1 --slug=kataho-piasu');
+ok($code === 0 && is_file($s->postsDir() . '/' . date('Y') . '/kataho-piasu.md'), 'start で status=writing になり、draft の雛形ができる');
+$draft = (new PostRepository($s, NOW))->rebuild();
+$draft = bySlug($draft)['kataho-piasu'] ?? null;
+ok($draft !== null && $draft['status'] === 'draft' && $draft['keyword'] === '片方 ピアス 売る', '雛形は status=draft で keyword を引き継ぐ');
+$skel = (string)file_get_contents($s->postsDir() . '/' . date('Y') . '/kataho-piasu.md');
+ok(has($skel, "tags: []\n") && has($skel, "sources: []\n") && has($skel, "published_at:\n"), '雛形の空の項目は tags: [] / published_at: の形で書く');
+ok(((new MF\Ideas($s))->load()[0]['status'] ?? '') === 'writing', 'ideas.yml の status が writing になる');
+[$code, $out] = $ideasCli('finish 2 --result=failed');
+ok($code === 1, 'failed にするときは理由が必要');
+[$code, $out] = $ideasCli('finish 2 --result=failed --reason="出典が見つからない"');
+[$code2, $out2] = $ideasCli('finish 1 --result=done');
+$ideasList = (new MF\Ideas($s))->load();
+ok($code === 0 && $code2 === 0 && $ideasList[0]['status'] === 'done' && $ideasList[1]['reason'] === '出典が見つからない', 'finish で done / failed（理由つき）にできる');
+$cov = [];
+foreach ((new MF\Ideas($s))->coverage() as $r) {
+    $cov[$r['kw']] = $r;
+}
+ok($cov['喜平ネックレス 売る']['posts'] === 1 && ($cov['片方 ピアス 売る']['ideas']['done'] ?? 0) === 1, 'coverage でキーワードごとの記事数・ネタ数を数える');
+exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(MF_ROOT . '/tools/list-posts.php') . ' ' . $ideaSlug . ' 2>&1', $lp);
+ok(has(implode("\n", $lp), 'kihei-uru') && has(implode("\n", $lp), 'kataho-piasu'), 'list-posts で既存記事を1行ずつ出す');
+
+// ================================================================ 17. PHP の警告
 group('PHP の Deprecated・Notice・Warning（E_ALL）');
 ok($GLOBALS['mf_php_errors'] === [], 'テスト全体で PHP の警告が0件' . ($GLOBALS['mf_php_errors'] ? "\n    " . implode("\n    ", array_unique($GLOBALS['mf_php_errors'])) : ''));
 ok(error_reporting() === E_ALL, 'error_reporting は E_ALL');

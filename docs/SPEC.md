@@ -224,6 +224,9 @@ style: []
 | `export-wxr <slug>` | WordPress にインポートできる WXR 形式で書き出す |
 | `redirect-map <slug> <新ドメイン>` | ドメイン移転用の 301 リダイレクトを .htaccess 形式で生成する |
 | `check-links <slug>` | 記事・固定ページ・ツールページの外部リンクに HEAD（だめなら GET）を送り、4xx/5xx・タイムアウト・リダイレクト先を一覧にする |
+| `ideas <slug> list\|coverage\|add\|start\|finish` | ideas.yml の追記と状態の更新（スキルが使う。add は類似を確認してから追記する） |
+| `list-posts <slug>` | 既存記事のタイトル・カテゴリ・タグ・キーワードを index.json から一覧にする |
+| `changed-files` | 前回のデプロイ（deploy/last-deploy.txt）以降に更新されたアップロード対象のファイルを一覧にする |
 
 ### validate のチェック項目
 - エラー（公開対象から外す）
@@ -231,7 +234,7 @@ style: []
   - category が site.yml に定義されていない
   - slug が重複している
   - type=research（または research 扱いのカテゴリ）なのに sources が空
-  - quality.total が quality_threshold 未満
+  - quality.total が quality_threshold 未満、quality の各項目が 0〜5 の整数でない、total が4項目の合計と一致しない
   - 既存記事とのタイトル・見出しの類似度が閾値を超えている
   - 同じ日の published_at が publish_per_day を超えている
   - 固定ページの slug が予約済みのパス（posts、category、tag、tools、search、sitemap.xml、rss など）と衝突している

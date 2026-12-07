@@ -10,6 +10,8 @@ namespace MF;
 final class Validator
 {
     public const REQUIRED = ['title', 'slug', 'description', 'category', 'type', 'status'];
+    /** セルフチェックの4項目（各5点） */
+    public const QUALITY_ITEMS = ['intent', 'originality', 'accuracy', 'readability'];
 
     /** 実体験を装う表現（警告） */
     public const EXPERIENCE_PATTERNS = [
@@ -154,6 +156,22 @@ final class Validator
             // 品質
             if ($p['quality_total'] < $threshold) {
                 $err($p, "quality.total が合格ライン未満です（{$p['quality_total']} < {$threshold}）");
+            }
+            $scores = [];
+            foreach (self::QUALITY_ITEMS as $k) {
+                $v = $p['quality'][$k] ?? null;
+                if ($v === null || $v === '') {
+                    continue;
+                }
+                if (!is_int($v) || $v < 0 || $v > 5) {
+                    $err($p, "quality.{$k} は 0〜5 の整数です（" . (is_scalar($v) ? (string)$v : '?') . '）');
+                    continue;
+                }
+                $scores[$k] = $v;
+            }
+            if (count($scores) === count(self::QUALITY_ITEMS) && isset($p['quality']['total'])
+                && (int)$p['quality']['total'] !== array_sum($scores)) {
+                $err($p, sprintf('quality.total（%d）が4項目の合計（%d）と一致しません', (int)$p['quality']['total'], array_sum($scores)));
             }
 
             // 類似（先に並ぶ記事と比べる）
