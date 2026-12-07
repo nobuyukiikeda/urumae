@@ -1,0 +1,19 @@
+# WinSCP スクリプト（deploy/deploy.php が winscp.com /script=… /parameter で呼ぶ。直接は使わない）
+#   %1% WinSCP に保存したセッション名（パスワードや鍵はセッション側に保存。このファイルには書かない）
+#   %2% ローカルのフォルダ（このキットのルート）
+#   %3% サーバーのフォルダ（例: /home/アカウント名/www/media-factory）
+#   %4% -preview（差分を表示するだけ）か -criteria=time（本番の同期）
+#
+# ローカル → サーバーの一方向の同期。サーバーにだけあるファイルは削除する（-delete）。
+# 除外したファイル・フォルダは、アップロードも削除もしない。
+#   .git/ .claude/ deploy/ docs/ prompts/ tests/ と sites/_template/、ideas.yml、keywords.yml、
+#   cache/ の中身のうち index.json と .htaccess 以外（*.tmp、.gitkeep）、OS やエディタのファイル
+# sites/<slug>/cache/index.json と sites/<slug>/state/live.json はアップロードする（公開判定の結果。サーバーでは判定し直さない）
+# パーミッション：ファイル 604。ディレクトリには実行権が付いて 705 になる（初回の後に SSH で確認する。手順書の 3 章）
+
+option batch abort
+option confirm off
+open "%1%"
+synchronize remote -delete %4% -permissions=604 -filemask="|.git/; .claude/; deploy/; docs/; prompts/; tests/; _template/; .gitignore; .gitattributes; ideas.yml; keywords.yml; *.tmp; .gitkeep; *.bak; *.swp; *~; Thumbs.db; desktop.ini; .DS_Store; .idea/; .vscode/" "%2%" "%3%"
+close
+exit

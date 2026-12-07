@@ -7,9 +7,10 @@ DirectoryIndex index.php
 
 <IfModule mod_rewrite.c>
   RewriteEngine On
-  # https に統一（さくらの共有 SSL / 独自 SSL は X-Forwarded-Proto 等で判定が必要な場合あり。実機で確認する）
-  # RewriteCond %{HTTPS} off
-  # RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+  # https に統一（301）。さくらのレンタルサーバのマニュアル（.htaccess で SSL のページへ誘導）と同じ書き方。
+  # 無料 SSL の証明書が有効になってからアップロードすること（手順書 1-3）。X_SAKURA_FORWARDED_FOR は使わない（さくらが非推奨）
+  RewriteCond %{HTTPS} off
+  RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
 
   # ドットファイルは見せない
   RewriteRule (^|/)\. - [F]

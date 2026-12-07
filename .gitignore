@@ -8,6 +8,7 @@ sites/*/cache/*
 # 前回デプロイした index.json の控え（validate --deploy の比較用。PC ごとの状態）
 deploy/last-deployed/
 deploy/last-deploy.txt
+deploy/*.log
 
 # ---- WinSCP の接続情報・鍵（絶対にコミットしない） ----
 WinSCP.ini

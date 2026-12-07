@@ -991,6 +991,61 @@ ok(!array_filter(MF\Validator::pendingLinks(array_values($idx), NOW + 86400 * 3)
 ok(MF\Markdown::postSlugFromHref('/posts/abc-1/') === 'abc-1' && MF\Markdown::postSlugFromHref('https://www.test.example/posts/abc/', 'test.example') === 'abc'
     && MF\Markdown::postSlugFromHref('/posts/abc/extra/') === null && MF\Markdown::postSlugFromHref('mailto:/posts/abc/') === null, 'リンク先の slug の判定');
 
+group('deploy.bat の中身（deploy/deploy.php。WinSCP は代役のスクリプト）');
+$dpSlug = 'zz-test-deploy-' . getmypid();
+$dpDir = MF_ROOT . '/sites/' . $dpSlug;
+$stamp = MF_ROOT . '/deploy/last-deploy.txt';
+$stampBackup = is_file($stamp) ? (string)file_get_contents($stamp) : null;
+$snap = MF_ROOT . '/deploy/last-deployed/' . $dpSlug . '.index.json';
+register_shutdown_function(static function () use ($dpDir, $stamp, $stampBackup, $snap): void {
+    rrmdir($dpDir);
+    @unlink($snap);
+    $stampBackup === null ? @unlink($stamp) : file_put_contents($stamp, $stampBackup);
+});
+rename(makeSite('deploy-src', ['slug' => $dpSlug])->dir, $dpDir);
+$s = new Site($dpDir);
+writePost($s, 'deploy-ok', ['title' => 'デプロイできる記事']);
+file_put_contents($GLOBALS['tmpRoot'] . '/empty-stdin.txt', ''); // y の入力待ちで止まらないように
+$fake = $GLOBALS['tmpRoot'] . '/fake-winscp.php';
+$fakeLog = $GLOBALS['tmpRoot'] . '/fake-winscp.log';
+file_put_contents($fake, "<?php file_put_contents(getenv('MF_FAKE_WINSCP_LOG'), json_encode(array_slice(\$argv, 1), JSON_UNESCAPED_UNICODE) . \"\n\", FILE_APPEND); exit((int)getenv('MF_FAKE_WINSCP_RC'));\n");
+$conf = $GLOBALS['tmpRoot'] . '/deploy.conf';
+$writeConf = static fn(string $remote) => file_put_contents($conf, "WINSCP = \"{$fake}\"\nSESSION = \"test-session\"\nREMOTE_ROOT = \"{$remote}\"\n");
+$deploy = static function (string $args, int $winscpRc = 0) use ($conf, $fakeLog, $dpSlug): array {
+    @unlink($fakeLog);
+    putenv('MF_FAKE_WINSCP_LOG=' . $fakeLog);
+    putenv('MF_FAKE_WINSCP_RC=' . $winscpRc);
+    exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(MF_ROOT . '/deploy/deploy.php') . ' --config=' . escapeshellarg($conf)
+        . ' --site=' . $dpSlug . ' ' . $args . ' < ' . escapeshellarg($GLOBALS['tmpRoot'] . '/empty-stdin.txt') . ' 2>&1', $out, $code);
+    $calls = is_file($fakeLog) ? array_map(static fn($l) => json_decode($l, true), file($fakeLog, FILE_IGNORE_NEW_LINES)) : [];
+    return [$code, implode("\n", $out), $calls];
+};
+[$code, $out] = (static function () use ($dpSlug): array {
+    exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(MF_ROOT . '/deploy/deploy.php') . ' --config=none.conf --site=' . $dpSlug . ' < ' . escapeshellarg($GLOBALS['tmpRoot'] . '/empty-stdin.txt') . ' 2>&1', $o, $c);
+    return [$c, implode("\n", $o)];
+})();
+ok($code === 1 && has($out, 'deploy.local.conf'), '設定ファイルが無ければ、作り方を案内して止まる');
+$writeConf('/home/acct/www');
+[$code, $out, $calls] = $deploy('-yes');
+ok($code === 1 && has($out, 'REMOTE_ROOT') && $calls === [], 'REMOTE_ROOT が www の直下なら同期しない（-delete で他のファイルを消さないため）');
+$writeConf('/home/acct/www/media-factory');
+[$code, $out, $calls] = $deploy('-preview');
+ok($code === 0 && has($out, 'build-index') && has($out, 'validate --deploy') && count($calls) === 1 && in_array('-preview', $calls[0], true),
+    '-preview：build-index・validate --deploy のあと、WinSCP を -preview で呼ぶ');
+ok(!is_file($snap), '-preview では mark-deployed を実行しない');
+ok(in_array('test-session', $calls[0], true) && in_array('/home/acct/www/media-factory', $calls[0], true) && in_array(MF_ROOT, $calls[0], true)
+    && (bool)array_filter($calls[0], static fn($a) => str_ends_with((string)$a, 'winscp-sync.txt')), 'WinSCP にはスクリプト・セッション名・ローカルとサーバーのフォルダを渡す');
+[$code, $out, $calls] = $deploy('-yes', 1);
+ok($code === 1 && count($calls) === 1 && !is_file($snap), 'WinSCP が失敗したら、控えを更新しない');
+[$code, $out, $calls] = $deploy('-yes');
+ok($code === 0 && count($calls) === 1 && in_array('-criteria=time', $calls[0], true) && !in_array('-preview', $calls[0], true), '本番：WinSCP を同期モードで呼ぶ');
+ok(is_file($snap) && is_file($stamp) && strtotime(trim((string)file_get_contents($stamp))) >= time() - 60, '成功したら mark-deployed（控えと deploy/last-deploy.txt を更新）');
+[$code, $out, $calls] = $deploy('', 0);
+ok($code === 1 && $calls === [] && has($out, '中止しました'), '-yes が無いときは y の入力が無ければ同期しない');
+writePost($s, 'sample-oops', ['title' => '消し忘れのサンプル', 'published_at' => date('c', NOW - 86400 * 8)]);
+[$code, $out, $calls] = $deploy('-yes');
+ok($code === 1 && $calls === [] && has($out, 'サンプル記事'), 'validate --deploy で止まったら、WinSCP を呼ばない');
+
 // ================================================================ 17. PHP の警告
 group('PHP の Deprecated・Notice・Warning（E_ALL）');
 ok($GLOBALS['mf_php_errors'] === [], 'テスト全体で PHP の警告が0件' . ($GLOBALS['mf_php_errors'] ? "\n    " . implode("\n    ", array_unique($GLOBALS['mf_php_errors'])) : ''));

@@ -1,0 +1,365 @@
+# デプロイ手順書（さくらのレンタルサーバ ＋ WinSCP）
+
+作業する PC は Windows、サーバーは さくらのレンタルサーバ スタンダード以上です。
+コントロールパネルの手順は、さくらの公式マニュアル（help.sakura.ad.jp、2026年12月に確認）に合わせています。
+画面の名前は変わることがあるので、見つからないときは各節の「公式」のページを開いてください。
+
+全体の流れ：
+
+1. コントロールパネルで、ドメイン・公開フォルダ・SSL・PHP・SSH を設定する（1章）
+2. WinSCP で接続できるようにし、`deploy/deploy.local.conf` を作る（2章）
+3. サンプル記事を消してから、`deploy\deploy-preview.bat` → `deploy\deploy.bat` でアップロードする（3章）
+4. 公開後の確認をする（4章）。初日に Search Console と GA4 も設定する（5章）
+
+---
+
+## 1. さくらのコントロールパネルでの作業
+
+### 1-1. サーバー上の置き場所（最初に決める）
+
+さくらでは、ドメインの公開フォルダ（ドキュメントルート）を **`/home/アカウント名/www/` の下にしか指定できません**
+（公式：<https://help.sakura.ad.jp/domain/2149/>）。そこで、このキット全体を www の下の専用フォルダに置き、
+各サイトの `public` フォルダだけを公開フォルダにします。
+
+```
+/home/アカウント名/www/media-factory/          ← このキット全体（REMOTE_ROOT）
+├─ core/  tools/  vendor/                       ← Web からは見えない（.htaccess で拒否）
+└─ sites/
+   ├─ kikinzoku/
+   │  ├─ public/        ← kin-urumae.com の公開フォルダ（/media-factory/sites/kikinzoku/public）
+   │  ├─ site.yml  content/  cache/  state/     ← Web からは見えない
+   └─ 2つ目のサイト/public/  ← サブドメインの公開フォルダ
+```
+
+注意：www の下にあるので、**初期ドメイン（`アカウント名.sakura.ne.jp`）からは `core/` や `site.yml` の URL を作れてしまいます**。
+キットのルート、`sites/`、各サイトの `cache/`・`state/` に置いた `.htaccess`（`Require all denied`）で拒否しています。
+アップロード後に、必ず 4章の確認で 403 か 404 になることを確かめてください。
+
+### 1-2. ドメインの追加と公開フォルダの設定
+
+**独自ドメイン（kikinzoku 用の kin-urumae.com など）**
+
+1. 「ドメイン/SSL」→『ドメイン/SSL』→『ドメイン新規追加』
+2. さくらで取得したドメインなら「さくらインターネットで取得の独自ドメインを使う」で選んで『追加』
+   （他社で取得したドメインは、同じ画面の他社ドメインの項目から追加し、ドメイン側の DNS をさくらに向けます）
+3. 反映まで数時間かかることがあります
+
+**共通ドメインのサブドメイン（検証用サイト）**
+
+1. 『ドメイン新規追加』で、追加済みの独自ドメインに対して任意の文字列を入れ、「サブドメインを指定する」にチェックして『追加』
+   （公式：<https://help.sakura.ad.jp/domain/2145/>）
+2. さくらのサブドメイン（〜.sakura.ne.jp など）は無料 SSL の対象外なので使いません
+
+**公開フォルダ（ドキュメントルート）の設定**（公式：<https://help.sakura.ad.jp/domain/2149/>）
+
+1. 先にフォルダを作る：3章の初回アップロードで `/home/アカウント名/www/media-factory/` ができます。
+   アップロード前に設定したい場合は、ファイルマネージャーの『フォルダ作成』か WinSCP で作っておきます
+2. 「ドメイン/SSL」→ 対象ドメインの『設定』→『基本設定』
+3. 「ドメイン利用設定」で『マルチドメインとして利用する』にチェック
+4. 『Web公開フォルダー』に **先頭に / を付けて** 入力し、『保存する』
+   - kin-urumae.com → `/media-factory/sites/kikinzoku/public`
+   - 2つ目以降のサイト → `/media-factory/sites/<slug>/public`
+   - 大文字・小文字も一致させます
+
+### 1-3. 無料 SSL と https への統一
+
+1. 「ドメイン/SSL」→ 対象ドメインの『設定』→『SSL設定』→『登録設定を始める』
+2. 「Let's Encrypt (無料SSL)」の『利用する』→ 利用ポリシーに同意して『無料SSL証明書登録』
+3. 発行まで数十分〜数時間。完了のメールが届きます（公式：<https://help.sakura.ad.jp/rs/2153/>）
+   - 独自ドメインと、そのサブドメインが対象です。ドメインの A レコードがさくらを向いている必要があります
+
+**http → https のリダイレクト**は、各サイトの `public/.htaccess` に入れてあります（301。さくらのマニュアル
+<https://help.sakura.ad.jp/rs/2214/> の書き方 `RewriteCond %{HTTPS} off` と同じ）。
+
+- **証明書が有効になってから**アップロードしてください。先にアップロードすると、https に飛ばされて表示できません
+- コントロールパネルの「HTTPS転送設定」（302 の転送）は使わなくて構いません。検索エンジン向けには .htaccess の 301 のほうが適しています
+- 古い記事で見かける `X_SAKURA_FORWARDED_FOR` を使う書き方は、さくらが非推奨にしているので使いません
+
+### 1-4. PHP のバージョン（8.3 以上）
+
+このキットは **PHP 8.3 以上** が必要です。8.3 未満のままだと、サイトを開いたときに
+「media-factory は PHP 8.3 以上が必要です（現在の PHP: 8.x.x）。サーバーのコントロールパネルで PHP 8.3 以上を選んでください。」
+と表示されて止まります（`core/php_check.php`）。
+
+**Web の PHP を変える**（公式：<https://help.sakura.ad.jp/rs/2241/>）
+
+1. 「スクリプト設定」→『言語バージョン設定』
+2. 「PHPのバージョン」で **8.3 以上** を選び、『保存する』
+3. 画面の「現在のバージョン」が選んだバージョンに変わったら完了です
+
+**Web 側のバージョンを確かめる**（CLI と Web でバージョンが違うことがあるため、両方確かめます）
+
+1. 確認用のファイルを一時的に置きます。WinSCP で `/home/アカウント名/www/media-factory/sites/kikinzoku/public/` に
+   `v.php` という名前で、次の1行だけのファイルを作ります
+   ```php
+   <?php echo PHP_VERSION;
+   ```
+2. ブラウザで `https://kin-urumae.com/v.php` を開き、8.3 以上の数字が出ることを確かめる
+3. **確かめたら、すぐに v.php を削除します**（次の deploy.bat でも、ローカルにないファイルとして削除されます）
+
+**SSH（コマンドライン）の PHP を確かめる**
+
+```
+php -v
+```
+
+- `php -v` が 8.3 未満でも、Web 側が 8.3 以上ならサイトは動きます。このキットはサーバー上でツールを実行しない
+  （公開判定は PC で行い、結果をアップロードする）ので、CLI の PHP は通常使いません
+- サーバーでツールを試すことがあれば、`ls /usr/local/bin/ | grep php` で入っている PHP を調べ、8.3 以上のものを使います
+
+### 1-5. SSH の有効化と接続情報
+
+SSH・SFTP は **スタンダード以上** のプランで、初期アカウントで使えます（公式：<https://help.sakura.ad.jp/rs/2247/>）。
+
+| 項目 | 値 |
+|---|---|
+| ホスト名 | 初期ドメイン（`アカウント名.sakura.ne.jp`） |
+| ユーザー名 | アカウント名 |
+| ポート | 22 |
+| パスワード | サーバーパスワード（鍵認証を使う場合は 2章） |
+
+SSH で接続できない場合は、コントロールパネルで SSH の利用設定がオフになっていないか確認してください。
+
+### 1-6. 本番モードの確認
+
+サーバーには環境変数 `MF_ENV` を**設定しません**。未設定なら本番モードです（index.json を作り直さず、無ければ 503 を返す）。
+`.htaccess` に `SetEnv MF_ENV development` などを書かないでください。
+
+---
+
+## 2. WinSCP の設定
+
+### 2-1. 鍵を作る（PuTTYgen）
+
+パスワードより安全なので、鍵認証をおすすめします。
+
+1. WinSCP をインストールすると、PuTTYgen も一緒に入ります（WinSCP の「ツール」→「PuTTYgen を実行」からも開けます）
+2. 「Type of key to generate」で **EdDSA（Ed25519）** を選び、『Generate』を押してマウスを動かす
+3. 「Key passphrase」にパスフレーズを入れる（空にしない）
+4. 『Save private key』で秘密鍵（.ppk）を保存する。**保存先はこのキットのフォルダの外**にする（例：`C:\Users\あなた\.ssh\sakura.ppk`）
+5. 画面上部の「Public key for pasting into OpenSSH authorized_keys file」の文字列をすべてコピーする
+
+### 2-2. 公開鍵をさくらに登録する（公式：<https://help.sakura.ad.jp/rs/2804/>）
+
+1. コントロールパネル「サーバー情報」→［SSH公開鍵］→［新規追加］
+2. 「作成済みの公開鍵を登録」を選び、2-1 でコピーした文字列を貼り付けて登録
+   - さくらでは、パスワード認証を止めることはできません（鍵とパスワードの両方が使えます）
+
+### 2-3. セッションを保存する
+
+1. WinSCP を起動 →「新しいサイト」
+2. 転送プロトコル：**SFTP**、ホスト名：`アカウント名.sakura.ne.jp`、ポート：22、ユーザー名：アカウント名
+3. 『設定』→「SSH」→「認証」→「秘密鍵」に 2-1 の .ppk を指定
+4. 『保存』でセッション名を付ける（例：`sakura-media`）。**パスワードは保存しない**
+5. 『ログイン』で接続できることを確かめる（初回はホスト鍵の確認が出るので『はい』）
+
+WinSCP のセッションは、通常 Windows のレジストリに保存されます（リポジトリには入りません）。
+WinSCP.ini にエクスポートした場合や、.ppk・鍵のファイルは**このキットのフォルダに置かないでください**
+（念のため `.gitignore` で `*.ini`、`*.ppk`、`*.key`、`id_rsa*`、`id_ed25519*`、`deploy/*.local.*` を除外しています）。
+
+### 2-4. deploy.bat の設定ファイルを作る
+
+`deploy/deploy.example.conf` を `deploy/deploy.local.conf` という名前でコピーし、書き換えます（git には入りません）。
+
+```ini
+WINSCP = "C:\Program Files (x86)\WinSCP\WinSCP.com"   ; WinSCP.exe ではなく WinSCP.com
+SESSION = "sakura-media"                              ; 2-3 で付けたセッション名
+REMOTE_ROOT = "/home/アカウント名/www/media-factory"   ; 1-1 で決めた置き場所
+```
+
+- `REMOTE_ROOT` には **www の直下そのものは指定できません**（同期はサーバーにだけあるファイルを削除するため、
+  ほかのファイルを消さないよう、deploy.php が `/home/アカウント名/www/フォルダ名` の形かを確かめます）
+- PC に PHP 8.3 以上が入っていて、コマンドプロンプトで `php -v` が動くことも確かめておきます
+
+---
+
+## 3. アップロード
+
+### 3-1. 初回のアップロードの前に：サンプル記事を削除する
+
+kikinzoku には、動作確認用のサンプル記事（slug が `sample-` で始まる）が入っています。本番には出しません。
+
+1. 削除する記事と、サンプルへのリンクが残っている記事を確認する
+   ```
+   php tools/remove-samples.php kikinzoku --dry-run
+   ```
+2. 削除する（index.json と state/live.json も作り直されます）
+   ```
+   php tools/remove-samples.php kikinzoku
+   ```
+   サンプルへのリンクが残っていると一覧が出ます（終了コード 1）。リンクを直してください
+3. 削除と state/live.json の変更を git にコミットする
+   ```
+   git add -A sites/kikinzoku
+   git commit -m "サンプル記事を削除"
+   ```
+
+サンプル記事が status=published のままだと、`validate --deploy` がアップロードを止めます。
+
+あわせて、site.yml の `domain`（本番のドメイン）と `analytics`（5章）も確認しておきます。
+
+### 3-2. 初回のアップロード
+
+1. 1-3 の無料 SSL が有効になっていることを確かめる
+2. **`deploy\deploy-preview.bat` をダブルクリック**
+   - build-index と validate --deploy を実行し、変更ファイルの一覧と WinSCP の差分を表示します。サーバーは変更しません
+   - 初回はすべてのファイルが「アップロード予定」として出ます
+   - `REMOTE_ROOT` のフォルダがまだ無い場合は、WinSCP でサーバーに `media-factory` フォルダを作ってから実行します
+3. 一覧に問題がなければ、**`deploy\deploy.bat` をダブルクリック**
+   - 「続けるには y を入力」と出たら `y` を入力して Enter
+4. 1-2 の公開フォルダを設定し、4章の確認をする
+
+### 3-3. パーミッションの確認（初回のあと）
+
+WinSCP の同期で、ファイルは 604、フォルダは 705 になるように設定しています（`-permissions=604`。フォルダには実行権が付きます）。
+初回のあとに SSH で確かめ、違っていれば直します。
+
+```sh
+cd ~/www/media-factory
+find . -type d ! -perm 705 | head      # 何も出なければ OK
+find . -type f ! -perm 604 | head      # 何も出なければ OK
+# 直すとき
+find . -type d -exec chmod 705 {} +
+find . -type f -exec chmod 604 {} +
+```
+
+### 3-4. 2回目以降（差分同期）
+
+記事を足したり予約したりしたら、次の順に実行します。
+
+1. （Claude Code で）`/deploy-prep` … 全サイトの build-index と validate --deploy、変更ファイルの一覧
+2. `deploy\deploy-preview.bat` … 差分の確認（サーバーは変更しない）
+3. `deploy\deploy.bat` … 本番に同期
+
+deploy.bat が行うこと（中身は `deploy/deploy.php`）：
+
+| 順 | 内容 | 失敗したとき |
+|---|---|---|
+| 1 | 全サイトの `php tools/build-index.php <slug>`（必ず実行） | 止まる |
+| 2 | 全サイトの `php tools/validate.php <slug> --deploy` | 1サイトでも終了コード 1 なら、理由を表示して止まる |
+| 3 | `winscp.com /script=deploy\winscp-sync.txt`（ローカル → サーバーの一方向。サーバーにだけあるファイルは削除） | 止まる。控えは更新しない |
+| 4 | `php tools/mark-deployed.php`（index.json の控えを deploy/last-deployed/ に、日時を deploy/last-deploy.txt に） | 手で再実行するよう表示 |
+
+2 で止まるのは、次のどれかがあるときだけです。draft・予約中の記事のエラーは一覧に出るだけで、先に進みます。
+
+- 公開中の記事のエラー
+- 固定ページの slug の衝突
+- index.json の生成に失敗した、または読めない
+- 前回のデプロイ時は表示できたのに、今回ブロックされる記事
+- status=published のサンプル記事（`sample-`）
+
+WinSCP のログは `deploy/winscp.log` に残ります（git には入りません）。
+build-index で `state/live.json` が更新されたら、最後に案内が出るので git にコミットしてください。
+
+### 3-5. アップロードするもの・しないもの
+
+| | 対象 |
+|---|---|
+| アップロードしない | `.git/`、`.gitignore`、`.gitattributes`、`.claude/`、`deploy/`（last-deployed/ を含む）、`docs/`、`prompts/`、`tests/`、`sites/_template/`、`ideas.yml`、`keywords.yml`、`cache/` の一時ファイル（`*.tmp`、`.gitkeep`）、OS やエディタのファイル |
+| 必ずアップロードする | `sites/<slug>/cache/index.json` と `sites/<slug>/state/live.json`（公開判定の結果。サーバーでは判定し直さない。index.json が無いと記事が 503 になる） |
+| そのほか | `core/`、`tools/`、`vendor/`、`sites/<slug>/`（site.yml、content/、public/ など） |
+
+除外のルールは `deploy/winscp-sync.txt` の `-filemask` にあります。cache/ に置くのは index.json（と .htaccess）だけの設計です。
+
+---
+
+## 4. 公開後の確認チェックリスト
+
+ドメインを `https://kin-urumae.com`、初期ドメインを `https://アカウント名.sakura.ne.jp` として書きます。
+
+**表示**
+
+- [ ] トップ `/`、記事 `/posts/<slug>/`、カテゴリ `/category/<slug>/`、タグ `/tag/<名前>/`、検索 `/search/?q=金`
+- [ ] ツールページ `/tools/kaitori-simulator/`、`/tools/kokuin-hayamihyo/`
+- [ ] 存在しない URL（`/posts/no-such-page/`）が 404 になる
+- [ ] `/sitemap.xml` と `/robots.txt`（sitemap の URL が https になっている）
+- [ ] `http://kin-urumae.com/` が `https://` に 301 で転送される
+- [ ] 未来日付（予約中）の記事の URL が 404 になる
+- [ ] サンプル記事（`/posts/sample-kokuin-mikata/` など）が 404 になる
+- [ ] 記事中の、まだ公開されていない記事へのリンクが文字だけになっている
+
+**公開判定のファイル**
+
+- [ ] `sites/<slug>/cache/index.json` がサーバーにある（WinSCP で確認。無いと記事が 503 になる）
+- [ ] サーバーに `MF_ENV=development` を設定していない（未設定なら本番モード）
+
+**Web から見えないこと**（403 か 404 になれば OK。表示されたら .htaccess がアップロードされているか確認）
+
+- [ ] `https://アカウント名.sakura.ne.jp/media-factory/core/bootstrap.php`
+- [ ] `https://アカウント名.sakura.ne.jp/media-factory/sites/kikinzoku/site.yml`
+- [ ] `https://アカウント名.sakura.ne.jp/media-factory/sites/kikinzoku/content/pages/about.md`
+- [ ] `https://アカウント名.sakura.ne.jp/media-factory/sites/kikinzoku/cache/index.json`
+- [ ] `https://アカウント名.sakura.ne.jp/media-factory/sites/kikinzoku/state/live.json`
+- [ ] `https://kin-urumae.com/.htaccess`
+
+---
+
+## 5. Search Console と GA4 の設定（公開初日）
+
+### 5-1. Search Console
+
+1. Search Console で「プロパティを追加」→「URL プレフィックス」に `https://kin-urumae.com/` を入力
+2. 確認方法で「HTML タグ」を選び、`content="…"` の中の文字列だけをコピー
+3. site.yml の `analytics.gsc_verification` に貼り付け、`deploy\deploy.bat` でアップロード
+4. Search Console に戻って『確認』
+5. 「サイトマップ」に `sitemap.xml` を入力して送信（`https://kin-urumae.com/sitemap.xml`）
+
+ドメインプロパティ（DNS の TXT レコードで確認）を使う場合は、さくらのドメインの DNS 設定に TXT レコードを追加します。
+その場合 `gsc_verification` は空のままで構いません。
+
+### 5-2. GA4
+
+1. Google アナリティクスでプロパティを作り、「ウェブ」のデータストリームに `https://kin-urumae.com` を追加
+2. 測定 ID（`G-` で始まる）を site.yml の `analytics.ga4_id` に書き、アップロード
+3. 自分でサイトを開き、GA4 の「リアルタイム」に表示されることを確かめる
+4. プライバシーポリシー（固定ページ privacy）に、アクセス解析を使う旨が表示されていることを確かめる
+   （`{{analytics.policy}}` が ga4_id の有無で文面を切り替えます）
+
+---
+
+## 6. AdSense（広告を ON にするサイトのみ）
+
+1. AdSense の「サイト」にドメインを追加する
+2. AdSense に表示される ads.txt の1行を、`sites/<slug>/public/ads.txt` に書く
+   ```
+   google.com, pub-0000000000000000, DIRECT, f08c47fec0942fa0
+   ```
+   （pub- の番号は自分のものに置き換える）
+3. site.yml を変える
+   ```yaml
+   ads:
+     mode: minimal              # none / minimal / standard
+     adsense_client: ca-pub-0000000000000000
+   ```
+4. アップロードして、`https://ドメイン/ads.txt` が表示されることを確かめ、AdSense で審査をリクエストする
+5. 広告を止めるときは `mode: none` に戻してアップロードする（広告のタグは一切出なくなります）
+
+---
+
+## 7. ドメイン移転と売却
+
+### 7-1. ドメインを移すとき（tools/redirect-map）
+
+1. 新しいドメインでサイトを公開する（1〜4章）。WordPress に移す場合は 7-2 の export-wxr で書き出して取り込む
+2. 旧ドメイン用の 301 リダイレクトを作る
+   ```
+   php tools/redirect-map.php kikinzoku 新しいドメイン.com > redirect.txt
+   ```
+   - 既定：WordPress の「投稿名」パーマリンク（`/%postname%/`）に合わせて、`/posts/<slug>/` → `/<slug>/` に変換します
+   - `--keep-paths`：パスを変えずにドメインだけ移す（移転先もこのキットの場合）
+3. 出力を旧サイトの `public/.htaccess` の**先頭**に貼り、アップロードする。旧ドメインの URL が新ドメインに 301 で飛ぶことを確かめる
+4. Search Console で、旧ドメインのプロパティの「設定」→「アドレス変更」から新ドメインを指定する（新旧どちらのプロパティも所有権の確認が必要）
+5. 新ドメインのサイトマップを送信する。旧ドメインは、少なくとも 1 年はリダイレクトを残す
+
+### 7-2. 売却のとき
+
+渡す資料：
+
+- `php tools/stats.php <slug>`：公開済み・予約済み・draft の本数、月別の公開数、カテゴリ別の本数
+- `php tools/export-wxr.php <slug> --out=<slug>.xml`：WordPress に取り込める WXR 形式（`--all` で draft も含める）
+- Search Console（検索パフォーマンス）と GA4 の推移
+
+あわせて `docs/SPEC.md` の「11. 売却時の引き継ぎ事項」を確認します。
+- 買い手が事業者（買取業者など）の場合、引き渡し後は「事業者自身の表示」になるので、中立性をうたう表現（tagline、運営者情報、
+  neutrality_rules に基づく記述）を書き換える必要があることを伝える
+- AI で記事を作成していることは、デューデリジェンスで聞かれたら正直に開示する

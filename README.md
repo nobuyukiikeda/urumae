@@ -41,6 +41,18 @@ prompts/phase3_deploy.md       フェーズ3：デプロイ手順書とスクリ
 deploy\deploy.bat             WinSCP で同期
 ```
 
+## デプロイ（フェーズ3で作成）
+
+手順書は [docs/deploy-sakura-winscp.md](docs/deploy-sakura-winscp.md)（さくらのコントロールパネル、WinSCP、初回アップロード、公開後のチェックリスト、Search Console・GA4、AdSense、ドメイン移転と売却）。
+
+| ファイル | 内容 |
+|---|---|
+| `deploy/deploy.bat` | ダブルクリックでデプロイ。build-index → validate --deploy → WinSCP で同期 → mark-deployed。同期の前に y の確認がある |
+| `deploy/deploy-preview.bat` | 同期せず、build-index・validate --deploy・変更ファイル・WinSCP の差分の表示だけ |
+| `deploy/deploy.php` | 上の2つの中身 |
+| `deploy/winscp-sync.txt` | WinSCP のスクリプト（除外ルール付きの synchronize remote） |
+| `deploy/deploy.example.conf` | 設定の見本。`deploy/deploy.local.conf` にコピーして使う（git には入れない） |
+
 ## Claude Code スキル（フェーズ2で作成、.claude/skills/）
 
 | スキル | すること | 主に使うツール |
@@ -223,15 +235,17 @@ php tests/run.php
 
 ## サンプル記事の削除
 
-動作確認用のサンプル記事は、slug がすべて `sample-` で始まります。
+動作確認用のサンプル記事は、slug がすべて `sample-` で始まります。本番への初回アップロードの前に削除します（published のまま残っていると validate --deploy が止めます）。
 
 ```powershell
-Remove-Item sites/kikinzoku/content/posts/2026/sample-*.md
+php tools/remove-samples.php kikinzoku --dry-run
 ```
 
 ```powershell
-php tools/build-index.php kikinzoku
+php tools/remove-samples.php kikinzoku
 ```
+
+削除と state/live.json の変更は git にコミットしてください。
 
 ## Web から見えないようにしている場所
 
