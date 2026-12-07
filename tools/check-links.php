@@ -81,7 +81,7 @@ foreach ($links as $url => $where) {
 }
 
 if (isset($opt['json'])) {
-    echo json_encode($rows, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT), "\n";
+    echo json_encode($rows, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR), "\n";
 } else {
     $label = ['ok' => 'OK', 'redirect' => 'リダイレクト', '4xx' => '4xx', '5xx' => '5xx', 'timeout' => 'タイムアウト', 'error' => '接続エラー'];
     foreach (['4xx', '5xx', 'timeout', 'error', 'redirect', 'ok'] as $k) {

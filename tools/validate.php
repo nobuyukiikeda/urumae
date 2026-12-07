@@ -16,7 +16,7 @@ if (isset($opt['deploy'])) {
     $last = is_string($opt['last-deployed'] ?? null) ? $opt['last-deployed'] : MF\DeployCheck::lastDeployedPath($site);
     $r = MF\DeployCheck::run($site, $last);
     if (isset($opt['json'])) {
-        echo json_encode($r, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), "\n";
+        echo json_encode($r, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR), "\n";
         exit($r['ok'] ? 0 : 1);
     }
     $label = ['live_error' => '公開中の記事のエラー', 'page' => '固定ページのエラー', 'index' => 'index.json の問題',
@@ -60,7 +60,7 @@ $isLiveWarn = static fn(string $w): bool => str_starts_with($w, PostRepository::
 if (isset($opt['json'])) {
     $out = ['posts' => array_map(static fn($p) => ['file' => $p['file'], 'slug' => $p['slug'], 'status' => $p['status'],
         'errors' => $p['errors'], 'warnings' => $p['warnings']], $posts), 'pages' => $pageErrors];
-    echo json_encode($out, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), "\n";
+    echo json_encode($out, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR), "\n";
 } else {
     foreach ($posts as $p) {
         $warnings = isset($opt['quiet']) ? array_values(array_filter($p['warnings'], $isLiveWarn)) : $p['warnings'];

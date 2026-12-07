@@ -1,6 +1,6 @@
 <?php /** @var \MF\View $this */ ?>
 <?php if ($isHome && $page === 1 && $site->str('concept') !== ''): ?>
-<section class="intro"><p><?= $this->e(trim(preg_replace('/\s+/u', ' ', $site->str('concept')) ?? '')) ?></p></section>
+<section class="intro"><p><?= $this->e(\MF\Text::oneLine($site->str('concept'))) ?></p></section>
 <?php endif; ?>
 <h1 class="list-heading"><?= $this->e($heading) ?></h1>
 <?php if ($posts === []): ?>

@@ -59,7 +59,7 @@ final class Site
     public function str(string $path, string $default = ''): string
     {
         $v = $this->get($path, $default);
-        return is_scalar($v) ? trim((string)$v) : $default;
+        return is_scalar($v) ? Text::trim((string)$v) : $default;
     }
 
     public function name(): string
@@ -73,7 +73,7 @@ final class Site
         if ($domain === '') {
             return '';
         }
-        if (preg_match('#^https?://#', $domain)) {
+        if (preg_match('#^https?://#u', $domain)) {
             return rtrim($domain, '/');
         }
         return 'https://' . rtrim($domain, '/');
@@ -148,7 +148,7 @@ final class Site
     public function primaryColor(): string
     {
         $c = $this->str('theme.primary_color', '#334155');
-        return preg_match('/^#[0-9a-fA-F]{3,8}$/', $c) ? $c : '#334155';
+        return preg_match('/^#[0-9a-fA-F]{3,8}$/u', $c) ? $c : '#334155';
     }
 
     public function adsMode(): string

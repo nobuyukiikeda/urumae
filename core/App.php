@@ -59,7 +59,7 @@ final class App
             'categories' => $this->categories(),
             'category' => $this->category($args['p'], $this->pageNum($q('page'))),
             'tag' => $this->tag($args['p'], $this->pageNum($q('page'))),
-            'search' => $this->search(mb_substr(trim($q('q')), 0, 100)),
+            'search' => $this->search(mb_substr(Text::trim($q('q')), 0, 100, 'UTF-8')),
             'tool' => $this->tool($args['p'], $query),
             'page' => $this->page($args['p']),
             'sitemap' => $this->sitemap(),
@@ -83,7 +83,7 @@ final class App
         return $this->listing($this->repo->published($this->now), $page, [
             'heading' => '新着記事',
             'title' => $this->site->name() . ($this->site->str('tagline') !== '' ? '｜' . $this->site->str('tagline') : ''),
-            'description' => trim(preg_replace('/\s+/u', ' ', $this->site->str('concept')) ?? ''),
+            'description' => Text::oneLine($this->site->str('concept')),
             'path' => '/',
             'crumbs' => [],
             'isHome' => true,
@@ -261,7 +261,7 @@ final class App
     private function pagePlaceholders(string $html): string
     {
         $contact = $this->site->str('operator.contact_url');
-        $contactHtml = preg_match('#^https?://#', $contact)
+        $contactHtml = preg_match('#^https?://#u', $contact)
             ? '<p><a class="button" href="' . View::esc($contact) . '" rel="noopener">お問い合わせフォームを開く</a></p>'
             : '<p class="notice">お問い合わせフォームは現在準備中です。</p>';
         $related = array_filter(array_map('strval', (array)$this->site->get('operator.related_businesses', [])), 'strlen');
@@ -435,7 +435,7 @@ final class App
             'site' => $this->site,
             'content' => $content,
             'title' => $opt['title'],
-            'description' => mb_substr((string)$opt['description'], 0, 160),
+            'description' => Text::truncate(Text::trim((string)$opt['description']), 160),
             'canonical' => $opt['path'] === null ? null : $this->abs($opt['path']),
             'robots' => $opt['robots'] ?? null,
             'ogType' => $opt['ogType'] ?? 'website',

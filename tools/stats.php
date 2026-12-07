@@ -36,7 +36,7 @@ foreach ($posts as $p) {
 ksort($s['monthly']);
 
 if (isset($opt['json'])) {
-    echo json_encode($s, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT), "\n";
+    echo json_encode($s, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR), "\n";
     exit(0);
 }
 $c = $s['counts'];

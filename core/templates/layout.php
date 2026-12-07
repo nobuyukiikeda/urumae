@@ -2,7 +2,7 @@
 /** @var \MF\View $this */
 /** @var \MF\Site $site */
 $ga4 = $site->str('analytics.ga4_id');
-$ga4 = preg_match('/^G-[A-Z0-9]+$/', $ga4) ? $ga4 : '';
+$ga4 = preg_match('/^G-[A-Z0-9]+$/u', $ga4) ? $ga4 : '';
 $gsc = $site->str('analytics.gsc_verification');
 $logo = $site->str('theme.logo_text', $site->name());
 ?><!DOCTYPE html>

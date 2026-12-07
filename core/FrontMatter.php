@@ -16,9 +16,13 @@ final class FrontMatter
      */
     public static function parse(string $raw): array
     {
+        if (!mb_check_encoding($raw, 'UTF-8')) {
+            // u フラグ付きの正規表現は不正な UTF-8 を扱えないため、先にはっきりエラーにする
+            return [[], '', 'ファイルが UTF-8 ではありません（文字コードを UTF-8 にして保存してください）'];
+        }
         $raw = str_replace("\r\n", "\n", $raw);
-        $raw = preg_replace('/^\xEF\xBB\xBF/', '', $raw) ?? $raw;
-        if (!preg_match('/\A---\n(.*?)\n---[ \t]*(?:\n|\z)(.*)\z/s', $raw, $m)) {
+        $raw = preg_replace('/^\x{FEFF}/u', '', $raw) ?? $raw; // BOM
+        if (!preg_match('/\A---\n(.*?)\n---[ \t]*(?:\n|\z)(.*)\z/su', $raw, $m)) {
             return [[], $raw, 'front matter がありません'];
         }
         try {
@@ -38,13 +42,13 @@ final class FrontMatter
     {
         $nl = str_contains($raw, "\r\n") ? "\r\n" : "\n";
         $norm = str_replace("\r\n", "\n", $raw);
-        if (!preg_match('/\A---\n(.*?)\n---[ \t]*(\n|\z)/s', $norm, $m, PREG_OFFSET_CAPTURE)) {
+        if (!preg_match('/\A---\n(.*?)\n---[ \t]*(\n|\z)/su', $norm, $m, PREG_OFFSET_CAPTURE)) {
             throw new \RuntimeException('front matter がありません');
         }
         $fm = $m[1][0];
         $rest = substr($norm, strlen($m[0][0]));
         foreach ($fields as $key => $value) {
-            $re = '/^' . preg_quote($key, '/') . ':[^\n]*$/m';
+            $re = '/^' . preg_quote($key, '/') . ':[^\n]*$/mu';
             $line = $key . ': ' . $value;
             if (preg_match($re, $fm)) {
                 $fm = preg_replace($re, str_replace(['\\', '$'], ['\\\\', '\\$'], $line), $fm, 1) ?? $fm;

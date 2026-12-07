@@ -28,8 +28,8 @@ final class View
     /** URL 属性用：http(s) と相対パス以外は捨てる */
     public function url(string $u): string
     {
-        $u = trim($u);
-        if ($u === '' || preg_match('#^(https?://|/(?!/)|\?|\#)#i', $u)) {
+        $u = Text::trim($u);
+        if ($u === '' || preg_match('#^(https?://|/(?!/)|\?|\#)#iu', $u)) {
             return self::esc($u);
         }
         return '#';
@@ -39,7 +39,7 @@ final class View
     public function json(mixed $v): string
     {
         return (string)json_encode($v, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
-            | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+            | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR);
     }
 
     public function date(?int $ts, string $fmt = 'Y年n月j日'): string
@@ -50,7 +50,7 @@ final class View
     /** @param array<string,mixed> $vars */
     public function render(string $template, array $vars = []): string
     {
-        if (!preg_match('/^[a-z0-9_-]+$/', $template)) {
+        if (!preg_match('/^[a-z0-9_-]+$/u', $template)) {
             throw new \InvalidArgumentException('bad template');
         }
         extract($vars, EXTR_SKIP);

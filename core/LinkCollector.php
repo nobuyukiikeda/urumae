@@ -34,7 +34,7 @@ final class LinkCollector
                 $add($u, $where);
             }
             foreach ($p['sources'] as $u) {
-                if (preg_match('#^https?://#i', $u)) {
+                if (preg_match('#^https?://#iu', $u)) {
                     $add($u, $where . ' sources');
                 }
             }
@@ -58,7 +58,7 @@ final class LinkCollector
     /** HTML から自サイト以外の http(s) リンクを取り出す */
     public function extract(string $html): array
     {
-        preg_match_all('/\shref="(https?:\/\/[^"]+)"/i', $html, $m);
+        preg_match_all('/\shref="(https?:\/\/[^"]+)"/iu', $html, $m);
         $out = [];
         $self = strtolower($this->site->host());
         foreach ($m[1] as $raw) {

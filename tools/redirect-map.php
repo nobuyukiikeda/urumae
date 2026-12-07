@@ -11,8 +11,8 @@ require __DIR__ . '/_cli.php';
 [$pos, $opt] = mf_args($argv);
 $site = mf_site($pos[0] ?? null, 'php tools/redirect-map.php <slug> <新ドメイン> [--keep-paths]');
 $new = strtolower(trim($pos[1] ?? ''));
-$new = preg_replace('#^https?://#', '', rtrim($new, '/')) ?? '';
-if (!preg_match('/^[a-z0-9.-]+\.[a-z]{2,}$/', $new)) {
+$new = preg_replace('#^https?://#u', '', rtrim($new, '/')) ?? '';
+if (!preg_match('/^[a-z0-9.-]+\.[a-z]{2,}$/u', $new)) {
     mf_fail('新ドメインを example.com の形で指定してください');
 }
 $to = 'https://' . $new;

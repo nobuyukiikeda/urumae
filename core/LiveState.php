@@ -78,7 +78,7 @@ final class LiveState
             'version' => self::VERSION,
             'note' => '一度公開状態になった記事の記録。build-index・validate・schedule が更新する。手で編集しない。記事ファイルを消したときだけ削除される。',
             'posts' => (object)$this->posts,
-        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT) . "\n";
+        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR) . "\n";
         if ($json === $this->loadedJson) {
             return;
         }

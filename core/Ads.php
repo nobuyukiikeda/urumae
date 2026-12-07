@@ -26,7 +26,7 @@ final class Ads
     private function client(): string
     {
         $c = $this->site->str('ads.adsense_client');
-        return preg_match('/^ca-pub-\d+$/', $c) ? $c : '';
+        return preg_match('/^ca-pub-\d+$/u', $c) ? $c : '';
     }
 
     /** <head> に出すローダー */
@@ -67,7 +67,7 @@ final class Ads
     private function slot(string $pos): string
     {
         $unit = $this->site->str('ads.slots.' . $pos);
-        $unitAttr = preg_match('/^\d+$/', $unit) ? ' data-ad-slot="' . View::esc($unit) . '"' : '';
+        $unitAttr = preg_match('/^\d+$/u', $unit) ? ' data-ad-slot="' . View::esc($unit) . '"' : '';
         return '<aside class="ad-slot ad-' . View::esc($pos) . '" aria-label="スポンサーリンク">'
             . '<p class="ad-label">スポンサーリンク</p>'
             . '<ins class="adsbygoogle" style="display:block;min-height:250px" data-ad-client="' . View::esc($this->client()) . '"'

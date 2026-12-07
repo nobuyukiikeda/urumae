@@ -10,7 +10,7 @@ use Symfony\Component\Yaml\Yaml;
 
 [$pos, $opt] = mf_args($argv);
 $site = mf_site($pos[0] ?? null, 'php tools/similar.php <slug> "<タイトル案>"');
-$title = trim($pos[1] ?? '');
+$title = MF\Text::trim($pos[1] ?? '');
 if ($title === '') {
     mf_fail('タイトル案を指定してください');
 }
@@ -41,7 +41,7 @@ usort($rows, static fn($a, $b) => $b['score'] <=> $a['score']);
 $rows = array_slice($rows, 0, $limit);
 
 if (isset($opt['json'])) {
-    echo json_encode($rows, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT), "\n";
+    echo json_encode($rows, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR), "\n";
     exit(0);
 }
 if ($rows === []) {

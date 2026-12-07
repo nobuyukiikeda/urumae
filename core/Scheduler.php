@@ -19,10 +19,10 @@ final class Scheduler
     public function plan(string $startDate, string $time, ?int $now = null): array
     {
         $now ??= time();
-        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $startDate) || !strtotime($startDate)) {
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/u', $startDate) || !strtotime($startDate)) {
             throw new \InvalidArgumentException('--start は YYYY-MM-DD で指定してください');
         }
-        if (!preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $time)) {
+        if (!preg_match('/^([01]\d|2[0-3]):[0-5]\d$/u', $time)) {
             throw new \InvalidArgumentException('--time は HH:MM で指定してください');
         }
         if ($startDate < date('Y-m-d', $now)) {

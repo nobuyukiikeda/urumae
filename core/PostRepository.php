@@ -110,7 +110,7 @@ final class PostRepository
      */
     public function search(string $q, int $now): array
     {
-        $words = array_values(array_filter(preg_split('/[\s　]+/u', mb_strtolower(trim($q), 'UTF-8')) ?: [], 'strlen'));
+        $words = array_values(array_filter(preg_split('/[\s\x{3000}]+/u', mb_strtolower(Text::trim($q), 'UTF-8')) ?: [], static fn($w) => $w !== ''));
         if ($words === []) {
             return [];
         }
@@ -363,7 +363,7 @@ final class PostRepository
             'title' => (string)($meta['title'] ?? ''),
             'description' => (string)($meta['description'] ?? ''),
             'category' => (string)($meta['category'] ?? ''),
-            'tags' => array_values(array_unique(array_filter(array_map(static fn($t) => trim((string)$t), (array)($meta['tags'] ?? [])), 'strlen'))),
+            'tags' => array_values(array_unique(array_filter(array_map(static fn($t) => Text::trim((string)$t), (array)($meta['tags'] ?? [])), static fn($t) => $t !== ''))),
             'type' => (string)($meta['type'] ?? ''),
             'status' => (string)($meta['status'] ?? ''),
             'published_ts' => $pub,
@@ -372,7 +372,7 @@ final class PostRepository
             'updated_at' => $upd === null ? null : date('c', $upd),
             'keyword' => (string)($meta['keyword'] ?? ''),
             'angle' => (string)($meta['angle'] ?? ''),
-            'sources' => array_values(array_filter(array_map(static fn($s) => trim((string)$s), (array)($meta['sources'] ?? [])), 'strlen')),
+            'sources' => array_values(array_filter(array_map(static fn($s) => Text::trim((string)$s), (array)($meta['sources'] ?? [])), static fn($s) => $s !== '')),
             'quality' => $quality,
             'quality_total' => $total,
             'sponsored' => ($meta['sponsored'] ?? false) === true,

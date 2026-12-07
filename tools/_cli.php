@@ -21,7 +21,7 @@ function mf_args(array $argv): array
     $pos = [];
     $opt = [];
     foreach (array_slice($argv, 1) as $a) {
-        if (preg_match('/^--([a-z0-9-]+)(?:=(.*))?$/s', $a, $m)) {
+        if (preg_match('/^--([a-z0-9-]+)(?:=(.*))?$/su', $a, $m)) {
             $opt[$m[1]] = $m[2] ?? true;
         } else {
             $pos[] = $a;

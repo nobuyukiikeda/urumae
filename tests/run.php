@@ -342,14 +342,14 @@ writePost($s, 'xss', [
 ], "## 見出し<script>alert('h')</script>\n\n<script>alert('body')</script>\n\n<img src=x onerror=alert(2)>\n\n[click](javascript:alert(3))\n\n## 次\n\n**太字** とリンク [外部](https://example.org/)\n\n## 最後\n\n</script><script>alert(4)</script>\n");
 $app = new App($s, NOW);
 $html = get($app, '/posts/xss/')->body;
-ok(!preg_match('/<script>alert/i', $html), '<script>alert がそのまま出ない');
-ok(!preg_match('/<img[^>]+onerror/i', $html), 'onerror 付きの img タグが出ない');
+ok(!preg_match('/<script>alert/iu', $html), '<script>alert がそのまま出ない');
+ok(!preg_match('/<img[^>]+onerror/iu', $html), 'onerror 付きの img タグが出ない');
 ok(!has($html, 'href="javascript:'), 'javascript: の href が出ない');
 ok(has($html, '&lt;script&gt;alert(&quot;t&quot;)&lt;/script&gt;タイトル'), 'タイトルはエスケープされて表示');
 ok(has($html, 'サイト&lt;b&gt;名&lt;/b&gt;'), 'サイト名もエスケープ');
 ok(has($html, '&lt;i&gt;tag&lt;/i&gt;'), 'タグ名もエスケープ');
 ok(has($html, '<strong>太字</strong>'), '通常の Markdown は HTML になる');
-preg_match_all('#<script type="application/ld\+json">(.*?)</script>#s', $html, $m);
+preg_match_all('#<script type="application/ld\+json">(.*?)</script>#su', $html, $m);
 ok(count($m[1]) === 2 && !has(implode('', $m[1]), '<'), 'JSON-LD は2つ（Article・BreadcrumbList）で < を含まない');
 ok(is_array(json_decode($m[1][0] ?? '', true)), 'JSON-LD は正しい JSON');
 $q = '"><script>alert(9)</script>';
@@ -563,7 +563,7 @@ ok(!is_file($indexFile), '本番：index.json が無くても作り直さない'
 ok(get($prod, '/robots.txt')->status === 200, 'robots.txt は返す');
 file_put_contents($indexFile, '{"version":');
 ok(get(new App($s, NOW, false), '/posts/prod-post/')->status === 503, '本番：壊れた index.json も 503');
-file_put_contents($indexFile, json_encode(['version' => 1, 'posts' => []]));
+file_put_contents($indexFile, json_encode(['version' => 1, 'posts' => []], JSON_THROW_ON_ERROR));
 ok(get(new App($s, NOW, false), '/')->status === 503, '本番：形式の古い index.json も 503');
 ok(get(new App($s, NOW, true), '/posts/prod-post/')->status === 200, '開発モードなら作り直して表示する');
 
@@ -634,7 +634,7 @@ $app = new App($k, strtotime('2026-12-07 12:00:00'));
 $kokuin = get($app, '/posts/sample-kokuin-mikata/')->body;
 ok(has($kokuin, '<th>刻印</th>') && has($kokuin, '<td>K18 / 750</td>') && has($kokuin, '<td>58.5%</td>'), 'sample-kokuin-mikata の表が表示される');
 $tesuryo = get($app, '/posts/sample-tesuryo-kakunin/')->body;
-preg_match('#<table>.*?</table>#s', $tesuryo, $tm);
+preg_match('#<table>.*?</table>#su', $tesuryo, $tm);
 ok(isset($tm[0]) && has($tm[0], '<th>手数料</th>') && substr_count($tm[0], '<tr>') === 4, 'sample-tesuryo-kakunin の表（見出し＋3行）が表示される');
 ok(!has($kokuin, '|---|') && !has($tesuryo, '|---|'), '表の区切り行が文字のまま残っていない');
 
@@ -741,11 +741,72 @@ foreach ($fake['posts'] as &$fp) {
     }
 }
 unset($fp);
-file_put_contents($GLOBALS['tmpRoot'] . '/kikinzoku-last.json', json_encode($fake));
+file_put_contents($GLOBALS['tmpRoot'] . '/kikinzoku-last.json', json_encode($fake, JSON_THROW_ON_ERROR));
 [$code, $out] = $cli('--last-deployed=' . escapeshellarg($GLOBALS['tmpRoot'] . '/kikinzoku-last.json'));
 ok($code === 1 && has($out, '今回のデプロイで表示されなくなる記事') && has($out, 'sample-ihin-kikinzoku'), 'kikinzoku：前回は表示できた記事がブロックされると終了コード 1 で一覧を出す');
 
-// ================================================================ 15. PHP の警告
+// ================================================================ 15. 日本語（UTF-8）の扱い
+group('日本語の文字数は文字単位で数える');
+$jp = static fn(int $n): string => str_repeat('金', $n); // 1文字 = 3バイト
+ok(MF\Markdown::charCount("## 見出し\n\n" . $jp(1000)) === 1003, '本文の文字数は文字単位（「金」×1000＋見出し3文字＝1003字。バイト数なら3009）');
+ok(MF\Markdown::charCount("絵文字🙂と　全角スペース") === 11, '4バイト文字（絵文字）も1文字、全角スペースも1文字');
+$s = makeSite('jpcount');
+writePost($s, 'just-2000', ['title' => 'ちょうど二千字の記事'], "## 一の章\n\n" . $jp(1990) . "\n\n## 二の章\n\nあ\n\n## 三の章\n\n"); // 見出し9字＋本文1991字
+writePost($s, 'under-2000', ['title' => '千九百九十九字の記事', 'published_at' => date('c', NOW - 86400 * 4)], "## 一の章\n\n" . $jp(1989) . "\n\n## 二の章\n\nあ\n\n## 三の章\n\n");
+$idx = bySlug((new PostRepository($s, NOW))->rebuild());
+ok($idx['just-2000']['char_count'] === 2000 && !has(implode('', $idx['just-2000']['warnings']), '本文が短め'), 'validate：日本語2,000字ちょうどは下限を満たす');
+ok($idx['under-2000']['char_count'] === 1999 && has(implode('', $idx['under-2000']['warnings']), '1999字 < 2000字'), 'validate：日本語1,999字は「短め」の警告（バイト数なら約6,000で警告が出ない）');
+$s = makeSite('jpads', ['ads' => ['mode' => 'minimal', 'adsense_client' => 'ca-pub-1234567890']]);
+writePost($s, 'jp-1500', ['title' => '千五百字の記事'], "## 前半の話\n\n" . $jp(750) . "\n\n## 後半の話\n\n" . $jp(744) . "\n\n## 結び\n\n");
+writePost($s, 'jp-4001', ['title' => '四千一字の記事', 'published_at' => date('c', NOW - 86400 * 4)], "## 前半の話題\n\n" . $jp(2000) . "\n\n## 後半の話題\n\n" . $jp(1995) . "\n\n## 結びの言葉\n\n");
+$app = new App($s, NOW);
+$h1500 = get($app, '/posts/jp-1500/')->body;
+$h4001 = get($app, '/posts/jp-4001/')->body;
+ok(substr_count($h1500, '<aside class="ad-slot') === 1, 'ads minimal：日本語1,500字（約4,500バイト）は記事中の枠を出さない');
+ok(substr_count($h4001, '<aside class="ad-slot') === 2 && has($h4001, 'ad-middle'), 'ads minimal：日本語4,001字は記事中の枠を出す');
+
+group('日本語の description を切り出しても文字化けしない');
+$long = str_repeat('金の買取で損をしないための確認ポイント。', 12) . '🙂終わり';
+$cut = MF\Text::truncate($long, 160);
+ok(mb_check_encoding($cut, 'UTF-8') && mb_strlen($cut) === 160 && str_ends_with($cut, '…'), 'Text::truncate：160文字（末尾…）で、正しい UTF-8');
+ok(MF\Text::truncate('短い説明', 160) === '短い説明', '短ければそのまま');
+$emojiCut = MF\Text::truncate(str_repeat('あ', 158) . '🙂🙂🙂', 160);
+ok(mb_check_encoding($emojiCut, 'UTF-8') && str_contains($emojiCut, '🙂') && mb_strlen($emojiCut) === 160, '4バイト文字の境目でも壊れない');
+$s = makeSite('jpdesc');
+writePost($s, 'long-desc', ['title' => '説明の長い記事', 'description' => $long]);
+$html = get(new App($s, NOW), '/posts/long-desc/')->body;
+preg_match('/<meta name="description" content="([^"]*)">/u', $html, $dm);
+preg_match('/<meta property="og:description" content="([^"]*)">/u', $html, $om);
+$desc = html_entity_decode($dm[1] ?? '', ENT_QUOTES, 'UTF-8');
+ok(mb_check_encoding($html, 'UTF-8'), 'ページ全体が正しい UTF-8');
+ok(mb_strlen($desc) === 160 && str_ends_with($desc, '…') && ($om[1] ?? '') === ($dm[1] ?? 'x'), 'meta description・og:description は文字単位で160文字');
+
+group('日本語タイトルの類似度は文字単位の n-gram で計算する');
+ok(array_keys(MF\Similarity::bigrams('金の買取')) === ['金の', 'の買', '買取'], '「金の買取」の bigram は 金の・の買・買取（文字単位）');
+ok(array_keys(MF\Similarity::bigrams('ｷﾝ　の 売却！')) === ['キン', 'ンの', 'の売', '売却'], '半角カナは全角に、空白・記号は除いてから n-gram を作る');
+ok(abs(MF\Similarity::score('切れたネックレス', '切れたネックレスの買取') - 0.7) < 1e-9, '「切れたネックレス」と「切れたネックレスの買取」の類似度は 7/10 = 0.7');
+ok(abs(MF\Similarity::coverage('切れた18金ネックレスの買取', '切れた金のネックレスは売れる？') - 6 / 13) < 1e-9, 'similar の coverage も文字単位（6/13）');
+ok(MF\Similarity::score('金', '金') === 1.0 && MF\Similarity::score('金', '銀') === 0.0, '1文字のタイトルも文字単位で比べる');
+
+group('そのほかの日本語の扱い');
+ok(MF\Text::trim("　\u{00A0} 金の売却 　") === '金の売却', 'Text::trim は全角スペースも取り除く');
+ok(MF\Text::oneLine("金・プラチナ・銀を売る人に向けて、\n  中立な立場から伝える。\nUse the\nchecklist.") === '金・プラチナ・銀を売る人に向けて、中立な立場から伝える。 Use the checklist.', 'Text::oneLine：日本語どうしの改行は空白なしでつなぎ、英字が絡む改行は半角スペース1つ');
+ok(!has(get(new App(Site::load('kikinzoku'), strtotime('2026-12-07 12:00:00')), '/')->body, '提供する。 特定の'), 'kikinzoku のトップの紹介文に、改行由来の余計な空白がない');
+$s = makeSite('jpmisc');
+$longTag = str_repeat('金', 40);
+writePost($s, 'tagged', ['title' => 'タグの記事', 'tags' => ['　全角スペース付き　', $longTag]]);
+$app = new App($s, NOW);
+$idx = bySlug($app->repo()->all());
+ok($idx['tagged']['tags'] === ['全角スペース付き', $longTag], 'front matter のタグの全角スペースを取り除く');
+ok(get($app, '/tag/' . rawurlencode($longTag) . '/')->status === 200, '40文字（120バイト）の日本語タグのページも開ける（ルートは文字数で判定）');
+ok(has(get($app, '/search/', ['q' => '　タグ　記事　'])->body, '/posts/tagged/'), '全角スペース区切りの検索語も AND 検索になる');
+file_put_contents($s->postsDir() . '/2026/sjis.md', "---\ntitle: " . "\x8B\xE0\x82\xCC\x94\x83\x8E\xE6" . "\nslug: sjis\n---\n本文\n"); // Shift_JIS の「金の買取」
+touch($s->postsDir(), time() + 30);
+$idx = bySlug((new PostRepository($s, NOW))->rebuild());
+ok(has(implode('', $idx['sjis']['errors'] ?? []), 'UTF-8 ではありません'), 'UTF-8 でない記事ファイルは、壊れずに「UTF-8 ではありません」のエラーになる');
+ok(get(new App($s, NOW), '/')->status === 200, 'そのファイルがあってもサイトは表示できる');
+
+// ================================================================ 16. PHP の警告
 group('PHP の Deprecated・Notice・Warning（E_ALL）');
 ok($GLOBALS['mf_php_errors'] === [], 'テスト全体で PHP の警告が0件' . ($GLOBALS['mf_php_errors'] ? "\n    " . implode("\n    ", array_unique($GLOBALS['mf_php_errors'])) : ''));
 ok(error_reporting() === E_ALL, 'error_reporting は E_ALL');

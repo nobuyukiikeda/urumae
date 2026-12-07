@@ -146,7 +146,7 @@ final class Validator
                 $err($p, 'research 扱いの記事なのに sources が空です');
             }
             foreach ($p['sources'] as $s) {
-                if (!preg_match('#^https?://#', $s)) {
+                if (!preg_match('#^https?://#u', $s)) {
                     $warn($p, "sources に URL でない値があります（{$s}）");
                 }
             }
