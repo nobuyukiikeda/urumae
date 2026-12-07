@@ -46,7 +46,7 @@ ads:
   adsense_client:
 
 analytics:
-  ga4_id:                 # 公開初日から設定する
+  ga4_id: G-W77K4R9J90
   gsc_verification:
 
 publish_per_day: 1
