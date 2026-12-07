@@ -33,6 +33,7 @@ analytics:
   gsc_verification:        # Search Console の確認用メタタグの content 値
 
 publish_per_day: 1
+# launch: { date: YYYY-MM-DD, count: 10 }   # 初日だけ count 本まで公開できる（任意。過ぎた日付は割り振りに使わない）
 quality_threshold: 15      # 4項目×5点満点のうち
 preview_token: __TOKEN__
 

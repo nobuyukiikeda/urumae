@@ -7,7 +7,7 @@ disable-model-invocation: true
 
 # publish-plan <slug> [開始日] [時刻]
 
-日付の割り振りは `tools/schedule.php` が行う（1日 publish_per_day 本まで、予約済みの日はスキップ）。
+日付の割り振りは `tools/schedule.php` が行う（1日 publish_per_day 本まで、site.yml の launch.date の日だけ launch.count 本まで、予約済みの日はスキップ）。
 あなたは結果を見せて承認をもらうだけ。記事ファイルの日付や status を手で書き換えない。
 
 ## 読むもの
@@ -28,5 +28,5 @@ disable-model-invocation: true
    （サーバーでは判定し直さないため、index.json を作り直してアップロードする）
 
 ## 守ること
-- 1サイト1日 publish_per_day 本を超える割り振りをしない（schedule.php に任せ、手で日付を足さない）
+- 1サイト1日 publish_per_day 本（launch.date の日は launch.count 本）を超える割り振りをしない（schedule.php に任せ、手で日付を足さない）
 - quality 不合格や validate エラーの記事を公開しない

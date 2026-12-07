@@ -166,7 +166,7 @@ php -S localhost:8080 -t sites/kikinzoku/public sites/kikinzoku/public/index.php
 | `php tools/mark-deployed.php <slug>\|--all` | アップロード成功後に、index.json を `deploy/last-deployed/<slug>.index.json` に控え、`deploy/last-deploy.txt` に日時を書く（deploy.bat が実行する） |
 | `php tools/smoke-test.php <slug> [--initial-url=URL]` | 本番の URL にアクセスし、主要ページが 200、http→https が 301 1回、初期ドメイン経由が本来のドメインへ 301、core/・site.yml などが 403/404、非公開記事が 404、広告オフ時に広告タグがないことを確かめる。失敗があれば終了コード 1（deploy.bat が実行する） |
 | `php tools/similar.php <slug> "<タイトル案>" [--min=0.3]` | 既存の記事と ideas.yml のネタから、似ているものを出す |
-| `php tools/schedule.php <slug> --start=YYYY-MM-DD --time=08:00 [--dry-run]` | 合格した draft に、1日 publish_per_day 本ずつ日付を割り振る |
+| `php tools/schedule.php <slug> --start=YYYY-MM-DD --time=08:00 [--dry-run]` | 合格した draft に、1日 publish_per_day 本ずつ日付を割り振る（site.yml の launch.date の日だけ launch.count 本） |
 | `php tools/stats.php <slug> [--json]` | 公開済み・予約済み・draft の本数、月別、カテゴリ別の集計 |
 | `php tools/export-wxr.php <slug> [--out=file.xml] [--all]` | WordPress の WXR 形式で書き出す |
 | `php tools/redirect-map.php <slug> <新ドメイン> [--keep-paths]` | 移転用の 301 を .htaccess 形式で出力する |

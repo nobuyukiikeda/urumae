@@ -22,7 +22,7 @@
 | CMS | WordPress は使わない。Markdown＋YAML front matter のフラットファイル型を自作する |
 | DB | 使わない |
 | 予約投稿 | 「status=published かつ published_at <= 現在時刻」で表示を判定する。cron は使わない |
-| 公開ペース | 1サイトにつき1日1本まで（site.yml の publish_per_day で設定、初期値1） |
+| 公開ペース | 1サイトにつき1日1本まで（site.yml の publish_per_day で設定、初期値1）。例外として launch: { date, count } の日だけ count 本まで（launch.date が過ぎたら新しい割り振りには使わない） |
 | 人によるレビュー | 行わない。自動の品質チェックで代替する |
 | 品質チェックで不合格の記事 | draft のまま止める（公開しない） |
 | ドメイン | 検証用のサイトは共通ドメインのサブドメインに置く。売却前提のサイトは最初から独自ドメインにする |
@@ -206,6 +206,7 @@ operator: { name:, contact_url:, related_businesses: [] }
 ads: { mode: none, adsense_client: }
 analytics: { ga4_id:, gsc_verification: }
 publish_per_day: 1
+# launch: { date: 2027-01-10, count: 10 }   # 初日だけ count 本まで公開できる（任意）
 quality_threshold: 15
 preview_token:
 theme: { primary_color:, logo_text: }
@@ -224,7 +225,7 @@ validate: {}               # 任意。閾値の上書き（min_chars: 1000、sta
 | `mark-deployed <slug>\|--all` | アップロード成功後に index.json を deploy/last-deployed/<slug>.index.json に控える |
 | `smoke-test <slug> [--initial-url=URL]` | 本番の URL で、表示（200）・https への 301・初期ドメインからの 301・非公開ファイルの拒否・非公開記事の 404・広告オフを確かめる。失敗で終了コード 1 |
 | `similar <slug> "<タイトル案>"` | 既存の記事・ネタとの類似候補を返す |
-| `schedule <slug> --start=YYYY-MM-DD --time=08:00 [--dry-run]` | validate を通過し、quality が合格している draft に、1日 publish_per_day 本ずつ日付を割り振って published にする。予約済みの日はスキップする |
+| `schedule <slug> --start=YYYY-MM-DD --time=08:00 [--dry-run]` | validate を通過し、quality が合格している draft に、1日 publish_per_day 本ずつ（launch.date の日は launch.count 本まで、1分ずつずらす）日付を割り振って published にする。予約済みの日はスキップする。今日より前の launch.date は使わない |
 | `stats <slug>` | 公開済み・予約済み・draft の本数、月別の公開数、カテゴリ別の本数を出力する（売却時の資料にも使う） |
 | `export-wxr <slug>` | WordPress にインポートできる WXR 形式で書き出す |
 | `redirect-map <slug> <新ドメイン>` | ドメイン移転用の 301 リダイレクトを .htaccess 形式で生成する |
@@ -242,7 +243,7 @@ validate: {}               # 任意。閾値の上書き（min_chars: 1000、sta
   - type=research（または research 扱いのカテゴリ）なのに sources が空
   - quality.total が quality_threshold 未満、quality の各項目が 0〜5 の整数でない、total が4項目の合計と一致しない
   - 既存記事とのタイトル・見出しの類似度が閾値を超えている
-  - 同じ日の published_at が publish_per_day を超えている
+  - 同じ日の published_at が publish_per_day を超えている（launch.date の日は launch.count）
   - 固定ページの slug が予約済みのパス（posts、category、tag、tools、search、sitemap.xml、rss など）と衝突している
 - 警告
   - 本文が 1,000字（validate.min_chars）未満（「短すぎる」）、h2 の数が下限より少ない
