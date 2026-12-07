@@ -1,0 +1,79 @@
+<?php
+declare(strict_types=1);
+
+namespace MF;
+
+/**
+ * schedule：validate を通過し quality が合格している draft に、
+ * 1日 publish_per_day 本ずつ日付を割り振って published にする。予約済みの日は空き枠だけ使う。
+ */
+final class Scheduler
+{
+    public function __construct(private Site $site, private PostRepository $repo)
+    {
+    }
+
+    /**
+     * @return list<array{file:string,slug:string,title:string,published_at:string}>
+     */
+    public function plan(string $startDate, string $time, ?int $now = null): array
+    {
+        $now ??= time();
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $startDate) || !strtotime($startDate)) {
+            throw new \InvalidArgumentException('--start は YYYY-MM-DD で指定してください');
+        }
+        if (!preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $time)) {
+            throw new \InvalidArgumentException('--time は HH:MM で指定してください');
+        }
+        if ($startDate < date('Y-m-d', $now)) {
+            throw new \InvalidArgumentException('--start は今日以降の日付にしてください');
+        }
+
+        $posts = $this->repo->rebuild();
+        $threshold = $this->site->qualityThreshold();
+        $perDay = $this->site->publishPerDay();
+
+        // 既に published の日ごとの本数
+        $used = [];
+        foreach ($posts as $p) {
+            if ($p['status'] === 'published' && $p['published_ts'] !== null) {
+                $d = date('Y-m-d', $p['published_ts']);
+                $used[$d] = ($used[$d] ?? 0) + 1;
+            }
+        }
+
+        $candidates = array_values(array_filter($posts, static fn($p) =>
+            $p['status'] === 'draft' && $p['errors'] === [] && $p['quality_total'] >= $threshold));
+        usort($candidates, static fn($a, $b) => $a['file'] <=> $b['file']);
+
+        $plan = [];
+        $day = new \DateTimeImmutable($startDate . ' ' . $time . ':00');
+        foreach ($candidates as $p) {
+            for ($guard = 0; $guard < 3660; $guard++) {
+                $d = $day->format('Y-m-d');
+                if (($used[$d] ?? 0) < $perDay) {
+                    break;
+                }
+                $day = $day->modify('+1 day');
+            }
+            $d = $day->format('Y-m-d');
+            // 1日に複数本のときは1時間ずつずらす
+            $at = $day->modify('+' . ($used[$d] ?? 0) . ' hour');
+            $used[$d] = ($used[$d] ?? 0) + 1;
+            $plan[] = ['file' => $p['file'], 'slug' => $p['slug'], 'title' => $p['title'], 'published_at' => $at->format('c')];
+        }
+        return $plan;
+    }
+
+    /** @param list<array{file:string,published_at:string}> $plan */
+    public function apply(array $plan): void
+    {
+        foreach ($plan as $row) {
+            $abs = $this->site->dir . '/' . $row['file'];
+            $raw = (string)file_get_contents($abs);
+            $new = FrontMatter::updateFields($raw, ['status' => 'published', 'published_at' => $row['published_at']]);
+            file_put_contents($abs, $new, LOCK_EX);
+        }
+        $this->repo->rebuild();
+    }
+}

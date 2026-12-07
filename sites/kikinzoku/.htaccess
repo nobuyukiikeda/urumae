@@ -1,0 +1,2 @@
+# public 以外は Web から見えないようにする（Apache 2.4）
+Require all denied

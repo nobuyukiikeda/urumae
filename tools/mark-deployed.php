@@ -1,0 +1,36 @@
+<?php
+// 使い方: php tools/mark-deployed.php <slug> [<slug> ...] | --all
+// アップロードが成功した後に deploy.bat が呼ぶ。各サイトの cache/index.json を
+// deploy/last-deployed/<slug>.index.json にコピーし、次回の validate --deploy の比較に使う。
+declare(strict_types=1);
+require dirname(__DIR__) . '/core/php_check.php';
+require __DIR__ . '/_cli.php';
+
+[$pos, $opt] = mf_args($argv);
+$slugs = $pos;
+if (isset($opt['all'])) {
+    $slugs = array_values(array_filter(
+        array_map('basename', glob(MF_ROOT . '/sites/*', GLOB_ONLYDIR) ?: []),
+        static fn($s) => $s !== '_template' && is_file(MF_ROOT . "/sites/{$s}/site.yml")
+    ));
+}
+if ($slugs === []) {
+    mf_fail('使い方: php tools/mark-deployed.php <slug> [<slug> ...] | --all');
+}
+$dir = MF_ROOT . '/deploy/last-deployed';
+if (!is_dir($dir) && !mkdir($dir, 0755, true)) {
+    mf_fail("作れません: {$dir}");
+}
+$failed = 0;
+foreach ($slugs as $slug) {
+    $site = mf_site($slug, 'php tools/mark-deployed.php <slug>');
+    $src = $site->cacheDir() . '/index.json';
+    $dst = MF\DeployCheck::lastDeployedPath($site);
+    if (!is_file($src) || !copy($src, $dst)) {
+        fwrite(STDERR, "コピーできません: {$src}\n");
+        $failed++;
+        continue;
+    }
+    echo "控えを更新しました: deploy/last-deployed/{$slug}.index.json\n";
+}
+exit($failed > 0 ? 1 : 0);

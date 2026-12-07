@@ -1,0 +1,215 @@
+# media-factory キット
+
+Claude Code にメディアサイト量産基盤を作ってもらうための仕様書とプロンプト一式です。
+
+## 中身
+
+```
+README.md                      このファイル
+docs/SPEC.md                   仕様書（決定事項をすべて記載）
+sites/kikinzoku/site.yml       1つ目のサイト「貴金属売る前に読むサイト」の設定
+sites/kikinzoku/keywords.yml   初期キーワード28個と切り口
+prompts/phase1_engine.md       フェーズ1：エンジンの構築
+prompts/phase2_skills.md       フェーズ2：スキルの作成
+prompts/phase3_deploy.md       フェーズ3：デプロイ手順書とスクリプト
+```
+
+## 使い方
+
+1. 空のフォルダ（例：`C:\work\media-factory`）を作り、このキットの中身をそのまま置く
+2. そのフォルダで Claude Code を起動する
+3. `prompts/phase1_engine.md` の内容を貼り付けて実行する
+   - 最初に実装計画が出てくるので、確認してから進めてもらう
+4. フェーズ1が終わって動作を確認できたら、`prompts/phase2_skills.md` を貼り付ける
+5. 続けて `prompts/phase3_deploy.md` を貼り付ける
+
+一度に全部を渡すと精度が落ちるため、フェーズごとに分けて渡してください。
+
+## 着手前にやること
+
+- 1つ目のサイトのドメインを取得し、site.yml の `domain` を差し替える（`urumae.jp` は仮）
+- 2つ目以降のサイト用の共通ドメインを決める
+- site.yml の `preview_token` に、推測されにくいランダムな文字列を入れる
+
+## 日々の運用イメージ
+
+```
+/plan-ideas kikinzoku 20      ネタを20件ためる
+/write-articles kikinzoku 10  10本を下書きにする（不合格は draft のまま）
+/publish-plan kikinzoku       1日1本ずつ予約公開の日付を割り振る
+/deploy-prep                  検証して変更ファイルを確認
+deploy\deploy.bat             WinSCP で同期
+```
+
+---
+
+# エンジン（フェーズ1で実装）
+
+## 必要なもの
+
+- PHP 8.3 以上（拡張：mbstring、check-links を使うなら curl。ctype がなくても同梱の polyfill で動きます）
+  - 8.3 未満で動かすと、`core/php_check.php` が「PHP 8.3 以上が必要です」と表示して止まります
+- composer は不要です。`vendor/` に必要なライブラリを同梱しています
+
+| ライブラリ | バージョン | 用途 |
+|---|---|---|
+| erusev/parsedown | 1.7.4 | Markdown 変換（セーフモードで生 HTML をエスケープ） |
+| symfony/yaml | 6.4.13 | site.yml・front matter の読み込み |
+| symfony/polyfill-ctype、symfony/deprecation-contracts | 1.31.0 / 3.5.0 | symfony/yaml の依存 |
+
+`vendor/autoload.php` は手書きの最小オートローダーです。`vendor/` ごとアップロードすれば動きます。ライセンスと確認結果は [docs/THIRD_PARTY.md](docs/THIRD_PARTY.md) にあります。
+
+## ローカルで sites/kikinzoku を確認する
+
+リポジトリのルート（この README がある場所）で、次のコマンドを実行します。
+
+```powershell
+php -S localhost:8080 -t sites/kikinzoku/public sites/kikinzoku/public/index.php
+```
+
+ブラウザで http://localhost:8080/ を開きます。確認したい URL は次のとおりです。
+
+| URL | 内容 |
+|---|---|
+| `/` | 新着記事（公開済みのサンプル2本だけが出る） |
+| `/posts/sample-kokuin-mikata/` | 記事詳細（目次・パンくず・関連記事・構造化データ） |
+| `/posts/sample-kireta-necklace/` | draft のため 404 |
+| `/category/`、`/category/hinni/`、`/tag/18金/` | カテゴリ一覧、カテゴリ別、タグ別 |
+| `/search/?q=刻印` | サイト内検索 |
+| `/about/`、`/privacy/`、`/disclaimer/`、`/contact/` | 固定ページ |
+| `/tools/kaitori-simulator/`、`/tools/kokuin-hayamihyo/` | ツールページ |
+| `/sitemap.xml`、`/robots.txt`、`/feed.xml` | 自動生成 |
+
+### プレビュー（draft・未来日付の記事を見る）
+
+1. `sites/kikinzoku/site.yml` の `preview_token` を確認する（48文字のランダムな文字列を設定済み。空にするとプレビューは無効になります）
+2. `http://localhost:8080/posts/sample-kireta-necklace/?preview=<トークン>` を開く
+
+プレビュー中は画面上部に赤い帯が出て、`noindex` が付きます。validate のエラーも画面に表示されます。
+
+## 公開の判定
+
+記事が表示されるのは、次の3つをすべて満たすときだけです（`core/PostRepository.php` の `isPublic()` に集約しています）。
+
+1. `status: published`
+2. `published_at` が現在時刻以前
+3. index.json に「公開を止めるエラー」がない
+
+一覧、詳細、検索、カテゴリ、タグ、関連記事、sitemap、RSS のすべてが、この判定を通ります。
+
+### 公開判定はローカルで行い、結果をアップロードする
+
+公開してよいかどうかの判定（validate）は、**ローカルだけ**で行います。結果は次の2つのファイルに書き出し、デプロイでサーバーにアップロードします。**サーバーでは判定し直しません。**
+
+| ファイル | 中身 | git |
+|---|---|---|
+| `sites/<slug>/cache/index.json` | 全記事のメタ情報と validate の結果（公開を止めるエラー・警告） | 管理しなくてよい（毎回作り直す） |
+| `sites/<slug>/state/live.json` | 一度公開状態になった記事の slug・公開日時・ファイル | **管理する** |
+
+- validate を実行するのは、`build-index`・`validate`・`schedule` を実行したとき（開発モードでは、content 更新後の最初のアクセスのときも）だけです。リクエストのたびには実行しません
+- **エラーで止めるのは、live.json に載っていない記事だけです**（draft・予約中・初回公開前）。quality 不合格、出典なしの research、1日の本数超過、類似タイトルなどが対象です
+- **live.json に載っている記事**（一度公開状態になった記事）は、編集などでエラーになっても表示を続けます。`validate` で「[警告！] 公開中のため表示を継続：…」と報告するので、直してください
+- live.json への追加は、published_at が過去でエラーのない記事だけです。削除は、記事ファイルを消したときだけです（別のフォルダへの移動は付け替え）
+- エラーで止めていた記事は、公開日を過ぎても、`cache/` を消して作り直しても、エラーが直るまで止まったままです
+- 類似・slug 重複・本数超過のエラーは、published_at が新しいほう（未公開のほう）にだけ付きます。似た記事を追加しても、既存の公開記事は 404 になりません
+- build-index で live.json が変わったら、git にコミットしてください
+
+### 本番モードと開発モード（環境変数 MF_ENV）
+
+| モード | いつ | index.json の扱い |
+|---|---|---|
+| 開発 | `MF_ENV=development`。未設定なら CLI（tools/）とビルトインサーバー（php -S） | content・site.yml・live.json が更新されたら、次のアクセスで自動的に作り直す |
+| 本番 | `MF_ENV=production`。未設定なら Apache などの通常の Web サーバー | **作り直さない。** index.json が無い・壊れている・形式が古いときは、記事を表示せずに 503 を返す（fail closed） |
+
+本番サーバーでは MF_ENV を設定する必要はありません（未設定なら本番モード）。**アップロードの前に、必ずローカルで `php tools/build-index.php <slug>` を実行してください。**
+
+サーバーで記事ファイルだけを直接書き換えても、index.json をアップロードし直すまで表示は変わりません。
+
+## CLI ツール
+
+すべて、リポジトリのルートで `php tools/<名前>.php` の形で実行します。
+
+| コマンド | 内容 |
+|---|---|
+| `php tools/new-site.php <slug>` | `sites/_template` をコピーし、preview_token をランダムに設定する |
+| `php tools/build-index.php <slug>` | validate を実行して cache/index.json を作り直し、state/live.json を更新する（アップロード前に必ず実行） |
+| `php tools/validate.php <slug> [--json] [--quiet]` | エラーと警告を出す。エラーがあれば終了コード 1 |
+| `php tools/validate.php <slug> --deploy [--last-deployed=path]` | アップロードしてよいかを判定する（下記）。止めるべき問題があるときだけ終了コード 1 |
+| `php tools/mark-deployed.php <slug>\|--all` | アップロード成功後に、index.json を `deploy/last-deployed/<slug>.index.json` に控える（deploy.bat が実行する） |
+| `php tools/similar.php <slug> "<タイトル案>" [--min=0.3]` | 既存の記事と ideas.yml のネタから、似ているものを出す |
+| `php tools/schedule.php <slug> --start=YYYY-MM-DD --time=08:00 [--dry-run]` | 合格した draft に、1日 publish_per_day 本ずつ日付を割り振る |
+| `php tools/stats.php <slug> [--json]` | 公開済み・予約済み・draft の本数、月別、カテゴリ別の集計 |
+| `php tools/export-wxr.php <slug> [--out=file.xml] [--all]` | WordPress の WXR 形式で書き出す |
+| `php tools/redirect-map.php <slug> <新ドメイン> [--keep-paths]` | 移転用の 301 を .htaccess 形式で出力する |
+| `php tools/check-links.php <slug> [--timeout=10] [--cainfo=path] [--json]` | 記事（draft・予約を含む）・固定ページ・ツールページの外部リンクを HEAD（だめなら GET）で確認し、4xx/5xx・タイムアウト・接続エラー・リダイレクト先を一覧にする。問題があれば終了コード 1 |
+
+validate は、固定ページの slug が予約済みのパス（posts、category、tag、tools、search、sitemap、rss、feed など）と衝突していないかも確認します。衝突したページは表示されません。
+
+check-links は証明書の検証を無効にしません。PHP に CA バンドルが設定されていない環境（Windows の PHP など）では OS の証明書ストアを使います。それでも SSL エラーになる場合は、`--cainfo=` で CA バンドルのパスを指定してください。
+
+validate の閾値は、site.yml に任意で `validate:` を書くと変えられます（既定値は `core/Validator.php` の `DEFAULTS`）。
+
+```yaml
+validate:
+  similarity_title: 0.6      # タイトルの類似度（文字 bigram の Jaccard 係数）。これ以上でエラー
+  similarity_headings: 0.7   # h2 見出し構成の類似度。これ以上でエラー
+  min_chars: 2000            # 本文の文字数。これ未満で警告
+  min_h2: 3                  # h2 の数。これ未満で警告
+  neutrality_words: []       # 中立性の警告に追加する語
+```
+
+### デプロイ前の確認（validate --deploy）
+
+アップロードを止める（終了コード 1）のは、次のどれかがあるときだけです。
+
+- 公開中の記事のエラー（「公開中のため表示を継続」の警告）
+- 固定ページの slug の衝突
+- index.json の生成に失敗した、または読めない
+- **今回のデプロイで表示されなくなる記事**：前回デプロイした index.json の控え（`deploy/last-deployed/<slug>.index.json`）では「ブロックされておらず status=published」だったのに、今回はブロックされる記事。live.json に記録される前にサーバーで表示が始まった予約記事を、編集ミスで消してしまう事故を防ぎます
+
+draft・予約中の記事のエラーは一覧に出すだけで、アップロードは続けます（index.json で止まっているので公開されません）。記事ファイルの削除や draft への変更で表示されなくなる記事も、一覧に出すだけです。控えは、アップロードが成功したあとに `mark-deployed` で更新します。控えがない初回は比較しません。
+
+## テスト
+
+```powershell
+php tests/run.php
+```
+
+一時ディレクトリにテスト用のサイトを作って検証します。外部への通信はしません。テストの対象は次のとおりです。
+
+- 公開判定
+- 公開済み記事の扱い（似た記事を追加しても 404 にならないこと）
+- validate をリクエストごとに実行しないこと
+- プレビュー
+- 絞り込みと検索
+- validate
+- 固定ページの slug の衝突
+- schedule
+- エスケープ
+- Markdown の表
+- 広告の各モード（none では広告関連の出力がないこと）
+- check-links のリンク収集
+- 本番モード（index.json を作り直さない・無ければ 503）と state/live.json
+- 日本語の見出しを壊さずに index.json を書き出すこと
+- validate --deploy（前回は表示できた記事がブロックされると止まる・draft や予約中のエラーだけなら通る）
+- 同梱の kikinzoku
+
+テストは E_ALL で実行し、PHP の Deprecated・Notice・Warning が1件でも出たら失敗にします。
+
+## サンプル記事の削除
+
+動作確認用のサンプル記事は、slug がすべて `sample-` で始まります。
+
+```powershell
+Remove-Item sites/kikinzoku/content/posts/2026/sample-*.md
+```
+
+```powershell
+php tools/build-index.php kikinzoku
+```
+
+## Web から見えないようにしている場所
+
+- ルートと `core/`、`tools/`、`vendor/`、`docs/`、`tests/`、`sites/`、`sites/<slug>/`、`content/`、`cache/`、`state/` には、`Require all denied` の .htaccess を置いています
+- `sites/<slug>/public/.htaccess` だけが `Require all granted` で上書きして公開します
+- 実機での確認手順は、フェーズ3の deploy 手順書に書きます

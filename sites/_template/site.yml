@@ -1,0 +1,44 @@
+slug: __SLUG__
+name: サイト名
+tagline: キャッチコピー
+domain: example.com
+
+concept: >
+  誰に、何を、どんな立場で伝えるサイトか。
+
+personas:
+  顕在層: []
+  潜在層: []
+
+neutrality_rules: []       # 任意。記事作成スキルが必ず守るルール
+
+ymyl: false
+research_categories: []    # 常に research 扱い（出典必須）にするカテゴリ
+
+categories:
+  - { slug: general, name: 一般 }
+
+operator:
+  name: サイト名編集部
+  contact_url:             # 外部フォームの URL
+  related_businesses: []   # 関係のある事業者があれば書く（運営者情報ページに表示）
+
+ads:
+  mode: none               # none / minimal / standard
+  adsense_client:          # ca-pub-XXXXXXXXXXXXXXXX
+  # slots: { top: , middle: , bottom: }   # 手動広告ユニットの data-ad-slot
+
+analytics:
+  ga4_id:                  # G-XXXXXXXXXX
+  gsc_verification:        # Search Console の確認用メタタグの content 値
+
+publish_per_day: 1
+quality_threshold: 15      # 4項目×5点満点のうち
+preview_token: __TOKEN__
+
+theme:
+  primary_color: "#334155"
+  logo_text: サイト名
+
+tools: []                  # - { slug: , name: , spec: }  → content/tools/<slug>.php
+style: []

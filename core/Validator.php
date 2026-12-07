@@ -1,0 +1,234 @@
+<?php
+declare(strict_types=1);
+
+namespace MF;
+
+/**
+ * validate のチェック（SPEC 8 章）。CLI・index 生成・テストで共用する。
+ * エラーのある記事は公開対象から外れる（PostRepository::isPublic）。
+ */
+final class Validator
+{
+    public const REQUIRED = ['title', 'slug', 'description', 'category', 'type', 'status'];
+
+    /** 実体験を装う表現（警告） */
+    public const EXPERIENCE_PATTERNS = [
+        '/(?:実際に|自分で|私も|僕も)?(?:使って|試して|売って|買って|行って|頼んで)みた(?![いくらけ])/u',
+        '/(?:私|わたし|僕|筆者|自分)(?:が|は|も)(?:実際に)?(?:売|買|使|試|頼|行)(?:った|いました|ってみ)/u',
+        '/私の場合/u',
+        '/(?:体験談|口コミ|クチコミ|利用者の声|お客様の声|レビューでは)/u',
+        '/[（(]\s*\d{2}代\s*[・\/／]?\s*(?:男性|女性|主婦|会社員)/u',
+    ];
+
+    /** 中立性ルールに反しそうな表現（警告） */
+    public const NEUTRALITY_PATTERNS = [
+        '/おすすめ(?:の)?(?:業者|店|買取店|サービス)/u',
+        '/ランキング/u',
+        '/今が売り時/u',
+        '/(?:絶対に|必ず)(?:高く|損しない|得する)/u',
+        '/(?:一番|最も)高く買い取ってくれる/u',
+    ];
+
+    public const DEFAULTS = [
+        'similarity_title' => 0.6,
+        'similarity_headings' => 0.7,
+        'min_chars' => 2000,
+        'min_h2' => 3,
+    ];
+
+    /** 固定ページに使えない slug（ルーティングで予約しているパス・自動生成ファイル） */
+    public const RESERVED_PAGE_SLUGS = [
+        'posts', 'post', 'category', 'categories', 'tag', 'tags', 'tools', 'tool', 'search', 'assets',
+        'sitemap', 'sitemap.xml', 'robots', 'robots.txt', 'feed', 'feed.xml', 'rss', 'rss.xml', 'atom',
+        'ads.txt', 'index', 'index.php', 'page', 'preview', 'admin', 'wp-admin', 'wp-login.php', 'cache', 'content',
+    ];
+
+    /**
+     * 固定ページの slug チェック。
+     * @param list<string> $slugs content/pages のファイル名（拡張子なし）
+     * @return list<array{slug:string,errors:list<string>}>
+     */
+    public static function validatePages(array $slugs): array
+    {
+        $out = [];
+        foreach ($slugs as $slug) {
+            $errors = [];
+            if (!preg_match(Site::SLUG_RE, $slug)) {
+                $errors[] = "固定ページの slug は英小文字・数字・ハイフンのみです（{$slug}）";
+            }
+            if (in_array(strtolower($slug), self::RESERVED_PAGE_SLUGS, true)) {
+                $errors[] = "固定ページの slug「{$slug}」は予約済みのパスと衝突します。別の名前にしてください";
+            }
+            if ($errors !== []) {
+                $out[] = ['slug' => $slug, 'errors' => $errors];
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * @param list<array<string,mixed>> $posts PostRepository::parseFile の結果（body 付き）
+     * @param array<string,true> $live 既に公開済みの記事（file => true）。判定順で先に並べ、類似・重複・本数超過のエラーが付かないようにする
+     * @return array<string,array{errors:list<string>,warnings:list<string>}> file => 結果
+     */
+    public static function validate(Site $site, array $posts, array $live = []): array
+    {
+        $opt = array_merge(self::DEFAULTS, array_filter((array)$site->get('validate', []), 'is_numeric'));
+        $cats = $site->categories();
+        $threshold = $site->qualityThreshold();
+        $perDay = $site->publishPerDay();
+        $result = [];
+        foreach ($posts as $p) {
+            $result[$p['file']] = ['errors' => [], 'warnings' => []];
+        }
+        $err = static function (array $p, string $msg) use (&$result): void {
+            $result[$p['file']]['errors'][] = $msg;
+        };
+        $warn = static function (array $p, string $msg) use (&$result): void {
+            $result[$p['file']]['warnings'][] = $msg;
+        };
+
+        // 判定順：公開済み → 公開日時の早いもの → draft、同順位はファイル名。
+        // 後から来た方（published_at が新しい・未公開の方）だけに「重複・類似・超過」のエラーを付ける
+        usort($posts, static function (array $a, array $b) use ($live): int {
+            $ga = isset($live[$a['file']]) ? 0 : 1;
+            $gb = isset($live[$b['file']]) ? 0 : 1;
+            $ta = ($a['status'] ?? '') === 'published' && $a['published_ts'] !== null ? $a['published_ts'] : PHP_INT_MAX;
+            $tb = ($b['status'] ?? '') === 'published' && $b['published_ts'] !== null ? $b['published_ts'] : PHP_INT_MAX;
+            return [$ga, $ta, $a['file']] <=> [$gb, $tb, $b['file']];
+        });
+
+        $seenSlugs = [];
+        $perDayCount = [];
+        $earlier = [];
+        foreach ($posts as $p) {
+            if ($p['parse_error'] !== null) {
+                $err($p, $p['parse_error']);
+                continue;
+            }
+            $meta = $p['meta'];
+
+            // 必須項目
+            foreach (self::REQUIRED as $k) {
+                if (!isset($meta[$k]) || $meta[$k] === '' || $meta[$k] === []) {
+                    $err($p, "必須項目 {$k} がありません");
+                }
+            }
+            if (!in_array($p['status'], ['draft', 'published'], true)) {
+                $err($p, "status は draft か published です（{$p['status']}）");
+            }
+            if (!in_array($p['type'], ['research', 'column'], true)) {
+                $err($p, "type は research か column です（{$p['type']}）");
+            }
+            if ($p['status'] === 'published' && $p['published_ts'] === null) {
+                $err($p, 'published なのに published_at がありません');
+            }
+
+            // slug
+            if (!preg_match(Site::SLUG_RE, $p['slug'])) {
+                $err($p, "slug は英小文字・数字・ハイフンのみです（{$p['slug']}）");
+            } elseif ($p['slug'] !== pathinfo($p['file'], PATHINFO_FILENAME)) {
+                $err($p, "slug とファイル名が一致しません（{$p['slug']}）");
+            }
+            if (isset($seenSlugs[$p['slug']])) {
+                $err($p, "slug が重複しています（{$seenSlugs[$p['slug']]} と同じ）");
+            } else {
+                $seenSlugs[$p['slug']] = $p['file'];
+            }
+
+            // カテゴリ
+            if ($p['category'] !== '' && !isset($cats[$p['category']])) {
+                $err($p, "category が site.yml に定義されていません（{$p['category']}）");
+            }
+
+            // 出典
+            if ($site->requiresSources($p) && $p['sources'] === []) {
+                $err($p, 'research 扱いの記事なのに sources が空です');
+            }
+            foreach ($p['sources'] as $s) {
+                if (!preg_match('#^https?://#', $s)) {
+                    $warn($p, "sources に URL でない値があります（{$s}）");
+                }
+            }
+
+            // 品質
+            if ($p['quality_total'] < $threshold) {
+                $err($p, "quality.total が合格ライン未満です（{$p['quality_total']} < {$threshold}）");
+            }
+
+            // 類似（先に並ぶ記事と比べる）
+            $tg = Similarity::bigrams($p['title']);
+            $hg = Similarity::bigrams(implode('', $p['h2']));
+            foreach ($earlier as $q) {
+                $ts = Similarity::jaccard($tg, $q['tg']);
+                if ($ts >= $opt['similarity_title']) {
+                    $err($p, sprintf('タイトルが %s と似ています（類似度 %.2f）', $q['slug'], $ts));
+                    continue;
+                }
+                if (count($p['h2']) >= 3 && count($q['h2']) >= 3) {
+                    $hs = Similarity::jaccard($hg, $q['hg']);
+                    if ($hs >= $opt['similarity_headings']) {
+                        $err($p, sprintf('見出し構成が %s と似ています（類似度 %.2f）', $q['slug'], $hs));
+                    }
+                }
+            }
+            $earlier[] = ['slug' => $p['slug'], 'tg' => $tg, 'hg' => $hg, 'h2' => $p['h2']];
+
+            // 1日の公開本数
+            if ($p['status'] === 'published' && $p['published_ts'] !== null) {
+                $day = date('Y-m-d', $p['published_ts']);
+                $perDayCount[$day] = ($perDayCount[$day] ?? 0) + 1;
+                if ($perDayCount[$day] > $perDay) {
+                    $err($p, "{$day} の公開本数が publish_per_day（{$perDay}）を超えています");
+                }
+            }
+
+            // ---- 警告 ----
+            if ($p['char_count'] < $opt['min_chars']) {
+                $warn($p, "本文が短めです（{$p['char_count']}字 < {$opt['min_chars']}字）");
+            }
+            if (count($p['h2']) < $opt['min_h2']) {
+                $warn($p, sprintf('h2 が少なめです（%d < %d）', count($p['h2']), $opt['min_h2']));
+            }
+            $text = $p['title'] . "\n" . $p['body'];
+            foreach (self::EXPERIENCE_PATTERNS as $re) {
+                if (preg_match($re, $text, $m)) {
+                    $warn($p, "実体験を装う表現の疑い：「{$m[0]}」");
+                }
+            }
+            foreach (array_merge(self::NEUTRALITY_PATTERNS, self::sitePatterns($site)) as $re) {
+                if (preg_match($re, $text, $m)) {
+                    $warn($p, "neutrality_rules に反しそうな表現：「{$m[0]}」");
+                }
+            }
+            if (!$site->requiresSources($p) && $p['sources'] === [] && self::hasUnhedgedNumber($p['body'])) {
+                $warn($p, '出典のない数値があります。出典を付けるか「目安」と書いてください');
+            }
+        }
+        return $result;
+    }
+
+    /** site.yml の validate.neutrality_words（任意）を正規表現に */
+    private static function sitePatterns(Site $site): array
+    {
+        $out = [];
+        foreach ((array)$site->get('validate.neutrality_words', []) as $w) {
+            if (is_string($w) && $w !== '') {
+                $out[] = '/' . preg_quote($w, '/') . '/u';
+            }
+        }
+        return $out;
+    }
+
+    /** 金額・割合を含む文で「目安」「程度」などのぼかしがないものがあるか */
+    private static function hasUnhedgedNumber(string $body): bool
+    {
+        foreach (preg_split('/(?<=[。\n])/u', $body) ?: [] as $sentence) {
+            if (preg_match('/\d[\d,.]*\s*(?:円|%|％|万円)/u', $sentence)
+                && !preg_match('/目安|程度|前後|くらい|ほど|例えば|たとえば|モデルケース|想定例|計算例/u', $sentence)) {
+                return true;
+            }
+        }
+        return false;
+    }
+}

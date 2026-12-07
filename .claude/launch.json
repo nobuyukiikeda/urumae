@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "kikinzoku",
+      "runtimeExecutable": "php",
+      "runtimeArgs": ["-S", "localhost:8080", "-t", "sites/kikinzoku/public", "sites/kikinzoku/public/index.php"],
+      "port": 8080
+    }
+  ]
+}

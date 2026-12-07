@@ -1,0 +1,3 @@
+# 記事ネタのストック（plan-ideas が追記し、write-articles が使う）
+# - { title: , keyword: , angle: , layer: 顕在|潜在, category: , status: idea|writing|done, slug: }
+ideas: []

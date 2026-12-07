@@ -1,0 +1,12 @@
+angles:   # 切り口（plan-ideas で使う）
+  - 悩み・疑問
+  - 比較
+  - 手順
+  - 費用・金額の目安
+  - 失敗例・注意点
+  - 選び方・判断基準
+  - チェックリスト
+  - モデルケース
+  - Q&A
+
+keywords: {}   # カテゴリ slug: [ { kw: , priority: high|mid|low } ]

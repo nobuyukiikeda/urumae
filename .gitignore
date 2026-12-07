@@ -1,0 +1,39 @@
+# ---- 生成物（ローカルで作ってアップロードするが、git では管理しない） ----
+# cache/ の中身（index.json など）。.htaccess と .gitkeep は残す
+sites/*/cache/*
+!sites/*/cache/.htaccess
+!sites/*/cache/.gitkeep
+*.tmp
+
+# 前回デプロイした index.json の控え（validate --deploy の比較用。PC ごとの状態）
+deploy/last-deployed/
+deploy/last-deploy.txt
+
+# ---- WinSCP の接続情報・鍵（絶対にコミットしない） ----
+WinSCP.ini
+*.ini
+*.ppk
+*.pem
+*.key
+id_rsa*
+id_ed25519*
+deploy/*.local.*
+deploy/session*.txt
+.env
+.env.*
+
+# ---- Claude Code の個人設定 ----
+.claude/settings.local.json
+
+# ---- OS・エディタ ----
+.DS_Store
+Thumbs.db
+desktop.ini
+ehthumbs.db
+*~
+*.swp
+*.swo
+.idea/
+.vscode/
+*.code-workspace
+*.bak

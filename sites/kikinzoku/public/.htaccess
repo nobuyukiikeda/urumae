@@ -1,0 +1,24 @@
+# ドキュメントルート（Apache 2.4）
+# 親ディレクトリの "Require all denied" をここで上書きして公開する
+Require all granted
+
+Options -Indexes
+DirectoryIndex index.php
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  # https に統一（さくらの共有 SSL / 独自 SSL は X-Forwarded-Proto 等で判定が必要な場合あり。実機で確認する）
+  # RewriteCond %{HTTPS} off
+  # RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+
+  # ドットファイルは見せない
+  RewriteRule (^|/)\. - [F]
+
+  # 実ファイル（ads.txt、assets/ など）以外は index.php へ
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteRule ^ index.php [QSA,L]
+</IfModule>
+
+<FilesMatch "\.(?:md|yml|yaml|json|lock|bak|tmp)$">
+  Require all denied
+</FilesMatch>

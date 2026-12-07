@@ -1,0 +1,759 @@
+<?php
+// 簡易テスト。使い方: php tests/run.php
+// 一時ディレクトリにテスト用のサイトを作って、App・Validator・Scheduler を直接呼ぶ。
+declare(strict_types=1);
+require dirname(__DIR__) . '/core/php_check.php';
+
+if (PHP_SAPI !== 'cli') {
+    http_response_code(404);
+    exit;
+}
+require dirname(__DIR__) . '/core/bootstrap.php';
+
+// E_ALL で実行し、Deprecated・Notice・Warning が1件でも出たらテスト失敗にする（vendor/ のライブラリも対象）
+error_reporting(E_ALL);
+$GLOBALS['mf_php_errors'] = [];
+set_error_handler(static function (int $no, string $msg, string $file, int $line): bool {
+    if (!(error_reporting() & $no)) {
+        return false; // @ で意図的に抑止したもの
+    }
+    $GLOBALS['mf_php_errors'][] = sprintf('[%d] %s (%s:%d)', $no, $msg, str_replace('\\', '/', $file), $line);
+    return true;
+});
+
+use MF\App;
+use MF\PostRepository;
+use MF\Scheduler;
+use MF\Site;
+use Symfony\Component\Yaml\Yaml;
+
+// ---------------------------------------------------------------- 小さなテストランナー
+$GLOBALS['mf_pass'] = 0;
+$GLOBALS['mf_fail'] = [];
+$GLOBALS['mf_group'] = '';
+
+function group(string $name): void
+{
+    $GLOBALS['mf_group'] = $name;
+    echo "\n■ {$name}\n";
+}
+
+function ok(bool $cond, string $label): void
+{
+    if ($cond) {
+        $GLOBALS['mf_pass']++;
+        echo "  ✓ {$label}\n";
+    } else {
+        $GLOBALS['mf_fail'][] = $GLOBALS['mf_group'] . ' / ' . $label;
+        echo "  ✗ {$label}\n";
+    }
+}
+
+function has(string $hay, string $needle): bool
+{
+    return str_contains($hay, $needle);
+}
+
+// ---------------------------------------------------------------- フィクスチャ
+const NOW = 1796000000; // 固定の「現在時刻」
+$tmpRoot = sys_get_temp_dir() . '/mf-test-' . getmypid() . '-' . bin2hex(random_bytes(3));
+
+function rrmdir(string $d): void
+{
+    if (!is_dir($d)) {
+        return;
+    }
+    foreach (scandir($d) ?: [] as $f) {
+        if ($f !== '.' && $f !== '..') {
+            is_dir("$d/$f") ? rrmdir("$d/$f") : unlink("$d/$f");
+        }
+    }
+    rmdir($d);
+}
+
+register_shutdown_function(static fn() => rrmdir($GLOBALS['tmpRoot']));
+
+/** @param array<string,mixed> $override */
+function makeSite(string $name, array $override = []): Site
+{
+    $dir = $GLOBALS['tmpRoot'] . '/' . $name;
+    mkdir($dir . '/content/posts/2026', 0777, true);
+    mkdir($dir . '/content/pages', 0777, true);
+    mkdir($dir . '/content/tools', 0777, true);
+    mkdir($dir . '/cache', 0777, true);
+    $config = array_replace_recursive([
+        'slug' => $name,
+        'name' => 'テストサイト',
+        'tagline' => 'テスト用',
+        'domain' => 'test.example',
+        'concept' => 'テスト',
+        'ymyl' => false,
+        'research_categories' => ['zeikin'],
+        'categories' => [['slug' => 'item', 'name' => 'アイテム'], ['slug' => 'zeikin', 'name' => '税金'], ['slug' => 'hinni', 'name' => '品位']],
+        'operator' => ['name' => 'テスト編集部', 'contact_url' => null, 'related_businesses' => []],
+        'ads' => ['mode' => 'none', 'adsense_client' => 'ca-pub-1234567890'],
+        'analytics' => ['ga4_id' => null, 'gsc_verification' => null],
+        'publish_per_day' => 1,
+        'quality_threshold' => 15,
+        'preview_token' => 'secret-token-123',
+        'theme' => ['primary_color' => '#8a6d1f', 'logo_text' => 'テスト'],
+        'tools' => [],
+    ], $override);
+    file_put_contents($dir . '/site.yml', Yaml::dump($config, 4));
+    return new Site($dir);
+}
+
+/** @param array<string,mixed> $meta */
+function writePost(Site $site, string $slug, array $meta = [], ?string $body = null): void
+{
+    $meta = array_merge([
+        'title' => "記事 {$slug}",
+        'slug' => $slug,
+        'description' => "{$slug} の説明",
+        'category' => 'item',
+        'tags' => ['ネックレス'],
+        'type' => 'column',
+        'status' => 'published',
+        'published_at' => date('c', NOW - 86400 * 3),
+        'sources' => [],
+        'quality' => ['intent' => 5, 'originality' => 4, 'accuracy' => 4, 'readability' => 4, 'total' => 17],
+        'sponsored' => false,
+        'noindex' => false,
+    ], $meta);
+    $body ??= defaultBody($slug);
+    $yaml = Yaml::dump($meta, 2, 2);
+    file_put_contents($site->postsDir() . "/2026/{$slug}.md", "---\n{$yaml}---\n{$body}");
+    @touch($site->postsDir(), time() + 1); // index.json の再生成を確実にする
+}
+
+/** 記事ごとに見出しが重ならない本文（見出しの類似チェックに引っかからないように） */
+function defaultBody(string $slug): string
+{
+    $h = static fn(int $i): string => substr(md5($slug . $i), 0, 10);
+    return "導入文です。\n\n## {$h(1)}\n\n本文。\n\n## {$h(2)}\n\n本文。\n\n## {$h(3)}\n\n本文。\n";
+}
+
+function get(App $app, string $uri, array $query = []): MF\Response
+{
+    return $app->handle('GET', $uri, $query);
+}
+
+/** @return array<string,array<string,mixed>> slug => post */
+function bySlug(array $posts): array
+{
+    $out = [];
+    foreach ($posts as $p) {
+        $out[$p["slug"]] ??= $p; // 重複 slug は最初のファイルを採る
+    }
+    return $out;
+}
+
+// ================================================================ 1. 公開判定
+group('公開判定（未来日付・draft・quality 不合格の予約記事は表示されず 404）');
+$s = makeSite('visibility');
+writePost($s, 'visible-post', ['title' => '公開中の記事 ネックレス', 'tags' => ['ネックレス', '共通タグ']]);
+writePost($s, 'future-post', ['title' => '未来の記事 ネックレス', 'tags' => ['ネックレス', '共通タグ'], 'published_at' => date('c', NOW + 86400)]);
+writePost($s, 'draft-post', ['title' => '下書きの記事 ネックレス', 'tags' => ['ネックレス', '共通タグ'], 'status' => 'draft', 'published_at' => date('c', NOW - 86400 * 5)]);
+writePost($s, 'lowq-post', ['title' => '品質不合格の予約記事 ネックレス', 'tags' => ['ネックレス', '共通タグ'], 'published_at' => date('c', NOW + 86400 * 6),
+    'quality' => ['intent' => 3, 'originality' => 3, 'accuracy' => 3, 'readability' => 3, 'total' => 12]]);
+$app = new App($s, NOW);
+
+$home = get($app, '/')->body;
+ok(has($home, '/posts/visible-post/'), 'トップに公開記事が出る');
+foreach (['future-post', 'draft-post', 'lowq-post'] as $hidden) {
+    ok(!has($home, "/posts/{$hidden}/"), "トップに {$hidden} が出ない");
+    ok(get($app, "/posts/{$hidden}/")->status === 404, "/posts/{$hidden}/ は 404");
+}
+ok(get($app, '/posts/visible-post/')->status === 200, '/posts/visible-post/ は 200');
+$lists = [
+    'カテゴリ' => get($app, '/category/item/')->body,
+    'タグ' => get($app, '/tag/' . rawurlencode('共通タグ') . '/')->body,
+    '検索' => get($app, '/search/', ['q' => 'ネックレス'])->body,
+    'sitemap' => get($app, '/sitemap.xml')->body,
+    'RSS' => get($app, '/feed.xml')->body,
+];
+foreach ($lists as $label => $html) {
+    ok(has($html, 'visible-post'), "{$label} に公開記事が出る");
+    ok(!has($html, 'future-post') && !has($html, 'draft-post') && !has($html, 'lowq-post'), "{$label} に非公開記事が出ない");
+}
+writePost($s, 'visible-two', ['title' => '公開中の記事その2', 'tags' => ['共通タグ'], 'published_at' => date('c', NOW - 86400 * 10)]);
+$app = new App($s, NOW);
+$detail = get($app, '/posts/visible-two/')->body;
+ok(has($detail, '/posts/visible-post/'), '関連記事に公開記事が出る');
+ok(!has($detail, 'future-post') && !has($detail, 'draft-post') && !has($detail, 'lowq-post'), '関連記事に非公開記事が出ない');
+ok((new App($s, NOW + 86400 * 2))->handle('GET', '/posts/future-post/')->status === 200, '公開日時を過ぎると未来日付の記事が表示される');
+ok(PostRepository::isPublic(['status' => 'published', 'published_ts' => NOW, 'errors' => []], NOW), 'published_at = 現在時刻 ちょうどは公開');
+ok(!PostRepository::isPublic(['status' => 'published', 'published_ts' => NOW + 1, 'errors' => []], NOW), '1秒先は非公開');
+
+group('パストラバーサル・不正な URL');
+foreach (['/posts/../site.yml', '/posts/..%2F..%2Fsite.yml/', '/posts/Visible-Post/', '/posts/visible_post/', '/%2e%2e/site.yml', '/content/posts/2026/visible-post.md', '/cache/index.json', '/site/'] as $u) {
+    ok(get($app, $u)->status === 404, "{$u} は 404");
+}
+ok(get($app, '/posts/visible-post')->status === 301, '末尾スラッシュなしは 301');
+
+// ================================================================ 2. プレビュー
+group('プレビュー（?preview=token で表示され noindex が付く）');
+foreach (['future-post', 'draft-post', 'lowq-post'] as $slug) {
+    $r = get($app, "/posts/{$slug}/", ['preview' => 'secret-token-123']);
+    ok($r->status === 200, "{$slug} はプレビューで 200");
+    ok(has($r->body, '<meta name="robots" content="noindex,nofollow">'), "{$slug} のプレビューに meta robots noindex");
+    ok(($r->headers['X-Robots-Tag'] ?? '') === 'noindex, nofollow', "{$slug} のプレビューに X-Robots-Tag");
+    ok(!has($r->body, 'rel="canonical"'), "{$slug} のプレビューに canonical を出さない");
+}
+ok(get($app, '/posts/draft-post/', ['preview' => 'wrong'])->status === 404, 'トークン違いは 404');
+ok(get($app, '/posts/draft-post/', ['preview' => ''])->status === 404, '空のトークンは 404');
+ok(get($app, '/posts/draft-post/', ['preview' => ['secret-token-123']])->status === 404, '配列で渡されたトークンは 404');
+$normal = get($app, '/posts/visible-post/');
+ok(!has($normal->body, 'noindex'), '通常表示の公開記事に noindex は付かない');
+ok(has($normal->body, '<link rel="canonical" href="https://test.example/posts/visible-post/">'), '通常表示に canonical');
+$s2 = makeSite('notoken', ['preview_token' => '']);
+writePost($s2, 'draft-a', ['status' => 'draft']);
+ok((new App($s2, NOW))->handle('GET', '/posts/draft-a/', ['preview' => ''])->status === 404, 'preview_token が空ならプレビューは無効');
+
+// ================================================================ 3. タグ・カテゴリ・検索
+group('タグ・カテゴリでの絞り込みと検索');
+$s = makeSite('filter');
+writePost($s, 'gold-ring', ['title' => '金の指輪を売る前に', 'description' => '指輪の査定ポイント', 'category' => 'item', 'tags' => ['指輪', '18金'], 'published_at' => date('c', NOW - 86400 * 1)]);
+writePost($s, 'tax-guide', ['title' => '売却時の税金の基本', 'description' => '確定申告が必要なケース', 'category' => 'zeikin', 'type' => 'research', 'tags' => ['税金'], 'sources' => ['https://www.nta.go.jp/'], 'published_at' => date('c', NOW - 86400 * 2)]);
+writePost($s, 'kokuin-basic', ['title' => '刻印の読み方', 'description' => 'K18 と Pt900 の意味', 'category' => 'hinni', 'tags' => ['刻印', '18金'], 'published_at' => date('c', NOW - 86400 * 3)]);
+$app = new App($s, NOW);
+$cat = get($app, '/category/item/')->body;
+ok(has($cat, 'gold-ring') && !has($cat, 'tax-guide') && !has($cat, 'kokuin-basic'), 'カテゴリ item には gold-ring だけ');
+ok(get($app, '/category/unknown/')->status === 404, '未定義カテゴリは 404');
+$tag = get($app, '/tag/' . rawurlencode('18金') . '/')->body;
+ok(has($tag, 'gold-ring') && has($tag, 'kokuin-basic') && !has($tag, 'tax-guide'), 'タグ 18金 には2本');
+ok(get($app, '/tag/' . rawurlencode('存在しない') . '/')->status === 404, '記事のないタグは 404');
+$cats = get($app, '/category/')->body;
+ok(has($cats, '/category/zeikin/') && has($cats, '（1）'), 'カテゴリ一覧に件数');
+$search = static fn(string $q) => get($app, '/search/', ['q' => $q])->body;
+ok(has($search('指輪'), 'gold-ring') && !has($search('指輪'), 'tax-guide'), '検索：タイトルの部分一致');
+ok(has($search('確定申告'), 'tax-guide'), '検索：description の部分一致');
+ok(has($search('刻印'), 'kokuin-basic'), '検索：タグの一致');
+$both = $search('18金 刻印');
+ok(has($both, 'kokuin-basic') && !has($both, 'gold-ring'), '検索：スペース区切りは AND');
+ok(has($search('k18'), 'kokuin-basic'), '検索：英字の大文字小文字を区別しない');
+ok(has($search('存在しない語'), '0件'), '検索：該当なしは0件');
+ok(has(get($app, '/search/', ['q' => '刻印'])->body, 'noindex'), '検索結果ページは noindex');
+
+// ================================================================ 4. validate
+group('validate のチェック');
+$s = makeSite('validate');
+writePost($s, 'base-article', ['title' => '喜平ネックレスを売る前に確認したいこと', 'published_at' => date('c', NOW - 86400 * 10)]);
+(new PostRepository($s, NOW))->rebuild(); // ここまでが公開済み。以降に追加する記事は「初回公開前」として検査される
+writePost($s, 'research-nosrc', ['type' => 'research', 'title' => '金の売却と税金のしくみ']);
+writePost($s, 'rescat-nosrc', ['category' => 'zeikin', 'type' => 'column', 'title' => '確定申告が必要になるケース', 'published_at' => date('c', NOW - 86400 * 20)]);
+writePost($s, 'research-ok', ['type' => 'research', 'title' => 'プラチナ相場の見方', 'sources' => ['https://example.com/a'], 'published_at' => date('c', NOW - 86400 * 30)]);
+$day = strtotime('2027-01-10 08:00:00');
+writePost($s, 'same-day-1', ['title' => '片方だけのピアスの扱い方', 'published_at' => date('c', $day)]);
+writePost($s, 'same-day-2', ['title' => '金歯は買い取ってもらえるのか', 'published_at' => date('c', $day + 3600)]);
+writePost($s, 'similar-title', ['title' => '喜平ネックレスを売る前に確認したいこと！', 'status' => 'draft', 'published_at' => null]);
+writePost($s, 'experience', ['title' => '指輪の査定ポイント', 'status' => 'draft', 'published_at' => null],
+    "## はじめに\n\n実際に使ってみたところ、査定は早かったです。私が売ったときは本人確認がありました。\n\n## まとめ\n\n以上です。\n\n## 補足\n\nなし。\n");
+writePost($s, 'neutral-ng', ['title' => 'インゴット売却の流れ', 'status' => 'draft', 'published_at' => null],
+    "## はじめに\n\nおすすめ業者ランキングを紹介します。今が売り時です。\n\n## 手順\n\nなし。\n\n## まとめ\n\nなし。\n");
+writePost($s, 'hedged', ['title' => 'ダイヤ付き指輪の査定', 'status' => 'draft', 'published_at' => null],
+    "## はじめに\n\n試してみたい方は、まず刻印を見ましょう。\n\n## 手数料\n\n手数料は10%程度が目安です。\n\n## まとめ\n\nなし。\n");
+writePost($s, 'missing-req', ['description' => '', 'title' => '金貨を売る方法', 'status' => 'draft', 'published_at' => null]);
+writePost($s, 'bad-category', ['category' => 'nope', 'title' => '銀食器の売り方', 'status' => 'draft', 'published_at' => null]);
+mkdir($s->postsDir() . '/2027');
+file_put_contents($s->postsDir() . '/2027/base-article.md', str_replace('喜平ネックレスを売る前に確認したいこと', '重複スラッグの別記事', (string)file_get_contents($s->postsDir() . '/2026/base-article.md')));
+writePost($s, 'similar-h2', ['title' => 'まったく別のタイトル', 'status' => 'draft', 'published_at' => null],
+    defaultBody('base-article'));
+
+$repo = new PostRepository($s, NOW);
+$all = bySlug($repo->rebuild());
+$errs = static fn(string $slug) => implode("\n", $all[$slug]['errors'] ?? []);
+$warns = static fn(string $slug) => implode("\n", $all[$slug]['warnings'] ?? []);
+ok($all["base-article"]["errors"] === [], "基準記事はエラーなし" . ($all["base-article"]["errors"] ? "（" . implode(" / ", $all["base-article"]["errors"]) . "）" : ""));
+ok(has($errs('research-nosrc'), 'sources が空'), 'type=research で出典なし → エラー');
+ok(has($errs('rescat-nosrc'), 'sources が空'), 'research_categories のカテゴリで出典なし → エラー');
+ok($all['research-ok']['errors'] === [], '出典ありの research はエラーなし');
+ok($all['same-day-1']['errors'] === [], '同じ日の1本目はエラーなし');
+ok(has($errs('same-day-2'), 'publish_per_day'), '同じ日の2本目 → エラー');
+ok(has($errs('similar-title'), 'タイトルが base-article と似ています'), '類似タイトル → エラー');
+ok(has($errs('similar-h2'), '見出し構成が'), '見出し構成の類似 → エラー');
+ok(has($warns('experience'), '実体験を装う表現') && has($warns('experience'), '使ってみた') && has($warns('experience'), '私が売った'), '実体験を装う表現 → 警告');
+ok($all['experience']['errors'] === [], '実体験の表現は警告のみ（エラーにはしない）');
+ok(has($warns('neutral-ng'), 'おすすめ業者') && has($warns('neutral-ng'), 'ランキング') && has($warns('neutral-ng'), '今が売り時'), '中立性ルールに反しそうな表現 → 警告');
+ok(!has($warns('hedged'), '実体験') && !has($warns('hedged'), '出典のない数値'), '「試してみたい」「目安」は警告しない');
+ok(has($errs('missing-req'), '必須項目 description'), '必須項目の欠け → エラー');
+ok(has($errs('bad-category'), 'category が site.yml に定義されていません'), '未定義カテゴリ → エラー');
+$dupe = array_values(array_filter($repo->all(), static fn($p) => $p['file'] === 'content/posts/2027/base-article.md'))[0];
+ok(has(implode("\n", $dupe['errors']), 'slug が重複'), 'slug の重複 → エラー');
+ok(has($warns('base-article'), '本文が短め'), '本文が短い → 警告');
+ok(!isset($all['same-day-2']) || !PostRepository::isPublic($all['same-day-2'], $day + 7200), 'validate エラーの記事は公開日を過ぎても非公開');
+
+// CLI の終了コード
+$cliOut = [];
+exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(MF_ROOT . '/tools/validate.php') . ' kikinzoku --quiet 2>&1', $cliOut, $code);
+ok($code === 1 && has(implode("\n", $cliOut), 'sample-ihin-kikinzoku'), 'tools/validate.php kikinzoku は不合格サンプルを検出して終了コード 1');
+
+// ================================================================ 5. schedule
+group('schedule（1日 publish_per_day 本を守る）');
+$s = makeSite('schedule');
+$start = '2027-02-01';
+writePost($s, 'already', ['title' => '予約済みの記事', 'published_at' => '2027-02-02T08:00:00+09:00']);
+writePost($s, 'draft-a', ['title' => '下書きA 金貨', 'status' => 'draft', 'published_at' => null]);
+writePost($s, 'draft-b', ['title' => '下書きB 銀食器', 'status' => 'draft', 'published_at' => null]);
+writePost($s, 'draft-c', ['title' => '下書きC インゴット', 'status' => 'draft', 'published_at' => null]);
+writePost($s, 'draft-lowq', ['title' => '下書きD 不合格', 'status' => 'draft', 'published_at' => null, 'quality' => ['total' => 10]]);
+writePost($s, 'draft-err', ['title' => '下書きE 出典なし', 'type' => 'research', 'status' => 'draft', 'published_at' => null]);
+$repo = new PostRepository($s);
+$sch = new Scheduler($s, $repo);
+$before = (string)file_get_contents($s->postsDir() . '/2026/draft-a.md');
+$plan = $sch->plan($start, '08:00', strtotime('2027-01-31 12:00'));
+$dates = array_map(static fn($r) => substr($r['published_at'], 0, 10), $plan);
+ok(count($plan) === 3, '対象は合格した draft の3本だけ（不合格・エラーは除外）');
+ok($dates === ['2027-02-01', '2027-02-03', '2027-02-04'], '予約済みの 2/2 を飛ばして 1日1本で割り振る（' . implode(', ', $dates) . '）');
+ok(count($dates) === count(array_unique($dates)), '同じ日に2本入らない');
+ok(substr($plan[0]['published_at'], 11, 5) === '08:00', '--time の時刻で予約');
+ok((string)file_get_contents($s->postsDir() . '/2026/draft-a.md') === $before, 'plan（dry-run 相当）ではファイルを変えない');
+$sch->apply($plan);
+$after = bySlug($repo->rebuild());
+ok($after['draft-a']['status'] === 'published' && $after['draft-a']['published_at'] === '2027-02-01T08:00:00+09:00', 'apply で status と published_at を書き換える');
+ok(has((string)file_get_contents($s->postsDir() . '/2026/draft-a.md'), "title: '下書きA 金貨'") || has((string)file_get_contents($s->postsDir() . '/2026/draft-a.md'), 'title: 下書きA 金貨'), '他の front matter の行はそのまま');
+ok(array_sum(array_map(static fn($p) => count($p['errors']), [$after['draft-a'], $after['draft-b'], $after['draft-c'], $after['already']])) === 0, '割り振り後に validate エラーなし');
+ok($after['draft-lowq']['status'] === 'draft' && $after['draft-err']['status'] === 'draft', '不合格・エラーの draft は draft のまま');
+ok($sch->plan('2027-02-01', '08:00', strtotime('2027-01-31 12:00')) === [], '2回目は対象なし');
+$threw = false;
+try {
+    $sch->plan('2020-01-01', '08:00', strtotime('2027-01-31 12:00'));
+} catch (InvalidArgumentException) {
+    $threw = true;
+}
+ok($threw, '過去の開始日は拒否する');
+
+$s = makeSite('schedule2', ['publish_per_day' => 2]);
+foreach (['x1', 'x2', 'x3'] as $i => $slug) {
+    writePost($s, "draft-{$slug}", ['title' => "記事{$slug} " . ['金', '銀', '白金'][$i], 'status' => 'draft', 'published_at' => null]);
+}
+$plan = (new Scheduler($s, new PostRepository($s)))->plan('2027-03-01', '09:00', strtotime('2027-02-01'));
+ok(array_map(static fn($r) => substr($r['published_at'], 0, 16), $plan) === ['2027-03-01T09:00', '2027-03-01T10:00', '2027-03-02T09:00'], 'publish_per_day=2 なら1日2本（時刻を1時間ずらす）');
+
+// ================================================================ 6. エスケープ
+group('出力のエスケープ');
+$s = makeSite('escape', ['name' => 'サイト<b>名</b>']);
+writePost($s, 'xss', [
+    'title' => '<script>alert("t")</script>タイトル',
+    'description' => '"><img src=x onerror=alert(1)>',
+    'tags' => ['<i>tag</i>', 'a"b'],
+    'sources' => ['javascript:alert(1)', 'https://example.com/?a=1&b=<2>'],
+    'type' => 'column',
+], "## 見出し<script>alert('h')</script>\n\n<script>alert('body')</script>\n\n<img src=x onerror=alert(2)>\n\n[click](javascript:alert(3))\n\n## 次\n\n**太字** とリンク [外部](https://example.org/)\n\n## 最後\n\n</script><script>alert(4)</script>\n");
+$app = new App($s, NOW);
+$html = get($app, '/posts/xss/')->body;
+ok(!preg_match('/<script>alert/i', $html), '<script>alert がそのまま出ない');
+ok(!preg_match('/<img[^>]+onerror/i', $html), 'onerror 付きの img タグが出ない');
+ok(!has($html, 'href="javascript:'), 'javascript: の href が出ない');
+ok(has($html, '&lt;script&gt;alert(&quot;t&quot;)&lt;/script&gt;タイトル'), 'タイトルはエスケープされて表示');
+ok(has($html, 'サイト&lt;b&gt;名&lt;/b&gt;'), 'サイト名もエスケープ');
+ok(has($html, '&lt;i&gt;tag&lt;/i&gt;'), 'タグ名もエスケープ');
+ok(has($html, '<strong>太字</strong>'), '通常の Markdown は HTML になる');
+preg_match_all('#<script type="application/ld\+json">(.*?)</script>#s', $html, $m);
+ok(count($m[1]) === 2 && !has(implode('', $m[1]), '<'), 'JSON-LD は2つ（Article・BreadcrumbList）で < を含まない');
+ok(is_array(json_decode($m[1][0] ?? '', true)), 'JSON-LD は正しい JSON');
+$q = '"><script>alert(9)</script>';
+$sr = get($app, '/search/', ['q' => $q])->body;
+ok(!has($sr, '<script>alert(9)') && has($sr, '&quot;&gt;&lt;script&gt;'), '検索語の反射はエスケープ');
+$tagPage = get($app, '/tag/' . rawurlencode('<i>tag</i>') . '/')->body;
+ok(!has($tagPage, '<i>tag</i>'), 'タグページの見出しもエスケープ');
+$feed = get($app, '/feed.xml')->body;
+ok(!has($feed, '<script>') && @simplexml_load_string($feed) !== false, 'RSS は正しい XML で script を含まない');
+ok(@simplexml_load_string(get($app, '/sitemap.xml')->body) !== false, 'sitemap は正しい XML');
+
+group('sponsored（PR 表記と rel="sponsored"）');
+writePost($s, 'pr-post', ['title' => 'PR記事', 'sponsored' => true, 'published_at' => date('c', NOW - 86400 * 7)], "## A\n\n[外部](https://shop.example.net/) と [内部](https://test.example/posts/xss/)\n\n## B\n\nx\n\n## C\n\nx\n");
+$app = new App($s, NOW);
+$pr = get($app, '/posts/pr-post/')->body;
+ok(has($pr, 'class="pr-label"'), 'PR 表記を出す');
+ok(has($pr, 'href="https://shop.example.net/" rel="sponsored noopener"'), '外部リンクに rel="sponsored"');
+ok(!has($pr, 'href="https://test.example/posts/xss/" rel='), '自サイトへのリンクには付けない');
+ok(!has(get($app, '/posts/xss/')->body, 'sponsored'), 'sponsored でない記事には付けない');
+
+// ================================================================ 7. 広告
+group('広告（ads.mode）');
+$long = "## 長い記事の導入\n\n" . str_repeat('あ', 2500) . "\n\n## 長い記事の本題\n\n" . str_repeat('い', 2500) . "\n\n## 長い記事のまとめ\n\nう\n";
+$short = "## 短文の始まり\n\n短い。\n\n## 短文の中ほど\n\n短い。\n\n## 短文の終わり\n\n短い。\n";
+$adMarkers = ['adsbygoogle', 'pagead', 'googlesyndication', 'スポンサーリンク', 'ad-slot', 'data-ad-client', 'ca-pub-'];
+foreach (['none', 'minimal', 'standard'] as $mode) {
+    $s = makeSite("ads-{$mode}", ['ads' => ['mode' => $mode, 'adsense_client' => 'ca-pub-1234567890']]);
+    writePost($s, 'long-post', ['title' => '長い記事'], $long);
+    writePost($s, 'short-post', ['title' => '短い記事', 'published_at' => date('c', NOW - 86400 * 9)], $short);
+    $app = new App($s, NOW);
+    $longHtml = get($app, '/posts/long-post/')->body;
+    $shortHtml = get($app, '/posts/short-post/')->body;
+    $countSlots = static fn(string $h) => substr_count($h, '<aside class="ad-slot');
+    if ($mode === 'none') {
+        $pages = [$longHtml, $shortHtml, get($app, '/')->body, get($app, '/category/item/')->body, get($app, '/search/', ['q' => '記事'])->body,
+            get($app, '/nothing-here/')->body, get($app, '/sitemap.xml')->body, get($app, '/feed.xml')->body, get($app, '/assets/style.css')->body];
+        $found = [];
+        foreach ($pages as $h) {
+            foreach (array_diff($adMarkers, ['ad-slot']) as $mk) {
+                if (has($h, $mk)) {
+                    $found[] = $mk;
+                }
+            }
+            if (has($h, 'class="ad-slot')) {
+                $found[] = 'ad-slot';
+            }
+        }
+        ok($found === [], 'none：adsense_client が設定されていても広告関連の出力がない' . ($found ? '（' . implode(',', array_unique($found)) . '）' : ''));
+    } elseif ($mode === 'minimal') {
+        ok($countSlots($shortHtml) === 1 && strpos($shortHtml, 'ad-bottom') !== false, 'minimal：短い記事は記事下の1枠');
+        ok($countSlots($longHtml) === 2 && strpos($longHtml, 'ad-middle') < strpos($longHtml, 'id="h-2"'), 'minimal：4,000字超は2つ目の h2 の直前に1枠追加');
+        ok(has($longHtml, 'スポンサーリンク') && has($longHtml, 'min-height'), '枠に「スポンサーリンク」と高さの予約');
+        ok(substr_count($longHtml, 'adsbygoogle.js') === 1, 'ローダーは1回だけ');
+        ok(!has(get($app, '/')->body, 'adsbygoogle'), 'トップページには広告を出さない');
+    } else {
+        ok($countSlots($shortHtml) === 3, 'standard：記事上・記事中・記事下の3枠');
+    }
+    ok(!has($longHtml, 'enable_page_level_ads') && !has($longHtml, 'data-ad-format="autorelaxed"') && !has($longHtml, 'overlays'), "{$mode}：自動広告・アンカー・ビネットのコードがない");
+}
+
+// ================================================================ 8. 同梱サイト kikinzoku
+group('sites/kikinzoku（同梱サイトとサンプル記事）');
+$k = Site::load('kikinzoku');
+$app = new App($k, strtotime('2026-12-07 12:00:00'));
+ok(get($app, '/')->status === 200, 'トップ 200');
+ok(get($app, '/posts/sample-kokuin-mikata/')->status === 200, 'sample-kokuin-mikata（column・公開）200');
+ok(get($app, '/posts/sample-tesuryo-kakunin/')->status === 200, 'sample-tesuryo-kakunin（research・公開）200');
+ok(get($app, '/posts/sample-houmon-kounyu/')->status === 404, 'sample-houmon-kounyu（未来日付）404');
+ok(get($app, '/posts/sample-kireta-necklace/')->status === 404, 'sample-kireta-necklace（draft）404');
+ok(get($app, '/posts/sample-ihin-kikinzoku/')->status === 404, 'sample-ihin-kikinzoku（予約中・quality 不合格）404');
+foreach (['about', 'privacy', 'disclaimer', 'contact'] as $pg) {
+    ok(get($app, "/{$pg}/")->status === 200, "固定ページ /{$pg}/ 200");
+}
+$about = get($app, '/about/')->body;
+ok(has($about, '特定の買取業者とは関係がない、中立の立場で運営しています'), '運営者情報に中立の明記');
+ok(has($about, '貴金属売る前に読むサイト編集部'), '運営者情報に operator.name');
+ok(has($about, '当サイトの記事は、AIを活用して調査・作成しています。出典の記載や内容の自動チェックなど、当サイトの基準を満たした記事のみを公開しています。'), '運営者情報に AI 利用の記載');
+ok(has(get($app, '/contact/')->body, '準備中'), 'contact_url が空ならお問い合わせは「準備中」');
+ok(get($app, '/tools/kokuin-hayamihyo/')->status === 200 && has(get($app, '/tools/kokuin-hayamihyo/')->body, 'K18GP'), '刻印の早見表 200');
+$sim = get($app, '/tools/kaitori-simulator/', ['grade' => 'K18', 'weight' => '10', 'price' => '20000']);
+ok($sim->status === 200 && has($sim->body, '150,000円') && has($sim->body, '127,500円'), 'シミュレーター：K18 10g 相場20,000円 → 150,000円、手数料15%で127,500円');
+ok(has(get($app, '/tools/kaitori-simulator/', ['grade' => '<x>', 'weight' => 'abc', 'price' => '-1'])->body, '品位を選んでください'), 'シミュレーター：不正な入力はエラー表示');
+ok(get($app, '/tools/unknown/')->status === 404, '未定義のツールは 404');
+$all = '';
+foreach (['/', '/posts/sample-kokuin-mikata/', '/posts/sample-tesuryo-kakunin/', '/about/', '/privacy/', '/tools/kaitori-simulator/', '/category/hinni/'] as $u) {
+    $all .= get($app, $u)->body;
+}
+$hit = array_filter(['adsbygoogle', 'pagead', 'googlesyndication', 'スポンサーリンク', 'ad-slot', 'data-ad-client'], static fn($mk) => has($all, $mk));
+ok($hit === [], 'kikinzoku（ads.mode: none）の各ページに広告関連の出力がない');
+ok(trim((string)file_get_contents(MF_ROOT . '/sites/kikinzoku/public/ads.txt')) === '', 'kikinzoku の ads.txt は空');
+
+// ================================================================ 9. 公開済み記事の扱い
+group('公開済みの記事は、エラーが出ても表示を続ける');
+$s = makeSite('sticky');
+writePost($s, 'live-a', ['title' => '喜平ネックレスを売る前に確認したいこと', 'published_at' => date('c', NOW - 86400 * 10)]);
+writePost($s, 'live-b', ['title' => '金貨の買取で確認すること', 'published_at' => date('c', NOW - 86400 * 5)]);
+$app = new App($s, NOW);
+ok(get($app, '/posts/live-a/')->status === 200 && get($app, '/posts/live-b/')->status === 200, '既存の2本は公開中');
+
+// 似たタイトルの予約記事を追加
+writePost($s, 'similar-future', ['title' => '喜平ネックレスを売る前に確認したいこと（改訂）', 'published_at' => date('c', NOW + 86400 * 2)]);
+$app = new App($s, NOW);
+$idx = bySlug($app->repo()->all());
+ok(get($app, '/posts/live-a/')->status === 200, '似た予約記事を追加しても、公開済みの live-a は 200 のまま');
+ok($idx['live-a']['errors'] === [] && !has(implode('', $idx['live-a']['warnings']), '似ています'), '類似エラーは live-a には付かない');
+ok(has(implode('', $idx['similar-future']['errors']), 'live-a と似ています'), '類似エラーは published_at が新しい予約記事に付く');
+ok((new App($s, NOW + 86400 * 3))->handle('GET', '/posts/similar-future/')->status === 404, '予約記事は公開日を過ぎてもエラーがあれば 404');
+// 公開日を過ぎてから index を作り直しても、止まっていた記事は止まったまま
+$later = new PostRepository($s, NOW + 86400 * 3);
+$later->rebuild();
+$idx = bySlug($later->all());
+ok($idx['similar-future']['errors'] !== [] && !PostRepository::isPublic($idx['similar-future'], NOW + 86400 * 3), '公開日を過ぎて再生成しても、エラーで止まっていた記事は止まったまま');
+ok(PostRepository::isPublic($idx['live-a'], NOW + 86400 * 3), 'その再生成でも live-a は公開のまま');
+
+// 公開済みより古い日付（バックデート）で似た記事を追加しても、エラーは新しく追加した方に付く
+$s = makeSite('sticky2');
+writePost($s, 'live-a', ['title' => '喜平ネックレスを売る前に確認したいこと', 'published_at' => date('c', NOW - 86400 * 10)]);
+(new PostRepository($s, NOW))->rebuild();
+writePost($s, 'backdated', ['title' => '喜平ネックレスを売る前に確認したいこと！', 'published_at' => date('c', NOW - 86400 * 30)]);
+writePost($s, 'same-day-new', ['title' => '銀のスプーンの売り方', 'published_at' => date('c', NOW - 86400 * 10 + 3600)]);
+$app = new App($s, NOW);
+$idx = bySlug($app->repo()->all());
+ok(get($app, '/posts/live-a/')->status === 200, 'バックデートの似た記事を追加しても live-a は 200');
+ok(get($app, '/posts/backdated/')->status === 404 && has(implode('', $idx['backdated']['errors']), 'live-a と似ています'), '類似エラーは新しく追加した（未公開の）記事に付く');
+ok(get($app, '/posts/same-day-new/')->status === 404 && has(implode('', $idx['same-day-new']['errors']), 'publish_per_day'), '公開済みと同じ日に追加した記事の方が本数超過になる');
+ok($idx['live-a']['errors'] === [], 'live-a にはエラーが付かない');
+
+// 公開済みの記事自体を編集してエラーになった場合：表示を続け、警告として報告
+writePost($s, 'live-a', ['title' => '喜平ネックレスを売る前に確認したいこと', 'published_at' => date('c', NOW - 86400 * 10),
+    'quality' => ['total' => 9], 'type' => 'research']);
+$app = new App($s, NOW);
+$idx = bySlug($app->repo()->all());
+$liveWarn = implode("\n", $idx['live-a']['warnings']);
+ok(get($app, '/posts/live-a/')->status === 200, '公開済みの記事が quality 不合格・出典なしになっても 200 のまま');
+ok($idx['live-a']['errors'] === [] && has($liveWarn, PostRepository::LIVE_PREFIX . 'quality.total') && has($liveWarn, PostRepository::LIVE_PREFIX . 'research 扱い'), 'そのエラーは「公開中のため表示を継続」の警告になる');
+
+// state/live.json の中身
+$liveFile = $s->dir . '/state/live.json';
+$liveJson = json_decode((string)file_get_contents($liveFile), true);
+ok(($liveJson['posts']['live-a']['live_since'] ?? '') === date('c', NOW - 86400 * 10)
+    && ($liveJson['posts']['live-a']['file'] ?? '') === 'content/posts/2026/live-a.md', 'live.json に公開済みの記事の slug・公開日時・ファイルが記録される');
+ok(isset($liveJson['posts']['live-a']), '公開済みの記事がエラーになっても live.json から消えない');
+ok(!isset($liveJson['posts']['backdated']) && !isset($liveJson['posts']['same-day-new']), 'エラーで止めた記事は live.json に載らない');
+
+// cache を消して作り直しても、live.json を基準に判定する
+@unlink($app->repo()->indexFile());
+$app = new App($s, NOW);
+ok(get($app, '/posts/live-a/')->status === 200, 'cache を消して作り直しても、live.json にある公開済みの記事は 200');
+ok(get($app, '/posts/backdated/')->status === 404 && get($app, '/posts/same-day-new/')->status === 404, 'cache を消して作り直しても、エラーで止めていた過去日付の記事は 404');
+
+group('live.json があれば、cache を消しても止めていた予約記事は表示されない');
+$s = makeSite('sticky3');
+writePost($s, 'live-a', ['title' => '喜平ネックレスを売る前に確認したいこと', 'published_at' => date('c', NOW - 86400 * 10)]);
+(new PostRepository($s, NOW))->rebuild();
+writePost($s, 'reserved-ng', ['title' => '喜平ネックレスを売る前に確認したいこと（改訂版）', 'published_at' => date('c', NOW + 86400 * 2)]);
+(new PostRepository($s, NOW))->rebuild();
+ok(!isset(json_decode((string)file_get_contents($s->dir . '/state/live.json'), true)['posts']['reserved-ng']), 'エラーのある予約記事は live.json に載らない');
+@unlink($s->cacheDir() . '/index.json');
+$app = new App($s, NOW + 86400 * 3); // 公開日を過ぎてから、cache なしで作り直す
+ok(get($app, '/posts/reserved-ng/')->status === 404, 'cache を消し、公開日を過ぎてから作り直しても、エラーで止めていた予約記事は 404');
+ok(get($app, '/posts/live-a/')->status === 200, '同じ再生成で live-a は 200');
+ok(!has(get($app, '/')->body, 'reserved-ng') && !has(get($app, '/sitemap.xml')->body, 'reserved-ng'), '一覧・sitemap にも出ない');
+
+// live.json も cache も無い状態（初めての生成）：過去日付でもエラーがあれば表示しない
+$s = makeSite('fresh');
+writePost($s, 'ok-post', ['title' => '問題のない記事']);
+writePost($s, 'ng-post', ['title' => '品質が足りない過去日付の記事', 'published_at' => date('c', NOW - 86400 * 4), 'quality' => ['total' => 8]]);
+$app = new App($s, NOW);
+ok(get($app, '/posts/ok-post/')->status === 200 && get($app, '/posts/ng-post/')->status === 404, 'live.json が無いとき、過去日付でもエラーのある記事は 404（fail closed）');
+$liveJson = json_decode((string)file_get_contents($s->dir . '/state/live.json'), true);
+ok(isset($liveJson['posts']['ok-post']) && !isset($liveJson['posts']['ng-post']), 'エラーのない過去日付の記事だけが live.json に追加される');
+
+// 記事ファイルを消したときだけ live.json から削除。ファイルの移動は付け替え
+mkdir($s->postsDir() . '/2025');
+rename($s->postsDir() . '/2026/ok-post.md', $s->postsDir() . '/2025/ok-post.md');
+touch($s->postsDir(), time() + 5);
+(new PostRepository($s, NOW))->rebuild();
+$liveJson = json_decode((string)file_get_contents($s->dir . '/state/live.json'), true);
+ok(($liveJson['posts']['ok-post']['file'] ?? '') === 'content/posts/2025/ok-post.md', 'ファイルを別の年のフォルダへ移しても、記録は付け替えて残る');
+unlink($s->postsDir() . '/2025/ok-post.md');
+(new PostRepository($s, NOW))->rebuild();
+$liveJson = json_decode((string)file_get_contents($s->dir . '/state/live.json'), true);
+ok(!isset($liveJson['posts']['ok-post']), '記事ファイルを消すと live.json から削除される');
+
+group('本番モード（サーバーでは判定し直さない・fail closed）');
+$s = makeSite('prod');
+writePost($s, 'prod-post', ['title' => '本番の記事']);
+(new PostRepository($s, NOW, true))->rebuild(); // ローカルで生成したものをアップロードした想定
+$prod = new App($s, NOW, false);
+ok(get($prod, '/posts/prod-post/')->status === 200, '本番：アップロードした index.json で表示する');
+$indexFile = $s->cacheDir() . '/index.json';
+clearstatcache();
+$before = filemtime($indexFile) . md5_file($indexFile);
+writePost($s, 'added-on-server', ['title' => 'サーバーで直接追加した記事', 'published_at' => date('c', NOW - 86400 * 2)]);
+touch($s->postsDir(), time() + 30);
+$prod = new App($s, NOW, false);
+ok(get($prod, '/posts/added-on-server/')->status === 404, '本番：content が更新されても index.json を作り直さない（新しい記事は出ない）');
+clearstatcache();
+ok(filemtime($indexFile) . md5_file($indexFile) === $before, '本番：index.json は書き換えない');
+ok(!is_file($s->dir . '/state/live.json') || !has((string)file_get_contents($s->dir . '/state/live.json'), 'added-on-server'), '本番：live.json も書き換えない');
+
+unlink($indexFile);
+$prod = new App($s, NOW, false);
+foreach (['/', '/posts/prod-post/', '/category/item/', '/tag/' . rawurlencode('ネックレス') . '/', '/search/?q=記事', '/sitemap.xml', '/feed.xml', '/category/'] as $u) {
+    $r = get($prod, $u, $u === '/search/?q=記事' ? ['q' => '記事'] : []);
+    ok($r->status === 503 && !has($r->body, 'prod-post') && !has($r->body, '本番の記事'), "本番・index.json なし：{$u} は 503 で記事を出さない");
+}
+$r = get($prod, '/');
+ok(has($r->body, 'noindex') && ($r->headers['Retry-After'] ?? '') !== '', '503 ページは noindex・Retry-After 付き');
+ok(!is_file($indexFile), '本番：index.json が無くても作り直さない');
+ok(get($prod, '/robots.txt')->status === 200, 'robots.txt は返す');
+file_put_contents($indexFile, '{"version":');
+ok(get(new App($s, NOW, false), '/posts/prod-post/')->status === 503, '本番：壊れた index.json も 503');
+file_put_contents($indexFile, json_encode(['version' => 1, 'posts' => []]));
+ok(get(new App($s, NOW, false), '/')->status === 503, '本番：形式の古い index.json も 503');
+ok(get(new App($s, NOW, true), '/posts/prod-post/')->status === 200, '開発モードなら作り直して表示する');
+
+$saved = getenv('MF_ENV');
+putenv('MF_ENV=production');
+ok(MF\Env::isDevelopment() === false, 'MF_ENV=production なら本番モード');
+putenv('MF_ENV=development');
+ok(MF\Env::isDevelopment() === true, 'MF_ENV=development なら開発モード');
+putenv('MF_ENV');
+ok(MF\Env::isDevelopment() === true, 'MF_ENV 未設定の CLI は開発モード');
+if ($saved !== false) {
+    putenv('MF_ENV=' . $saved);
+}
+
+group('validate はリクエストごとに実行しない');
+$s = makeSite('noreval');
+writePost($s, 'one', ['title' => '記事ひとつめ']);
+$repo = new PostRepository($s, NOW);
+$repo->rebuild();
+$file = $repo->indexFile();
+touch($file, time() + 60);
+clearstatcache();
+$builtAt = json_decode((string)file_get_contents($file), true)['built_at'];
+$mtime = filemtime($file);
+$app = new App($s, NOW + 999);
+foreach (['/', '/posts/one/', '/category/item/', '/search/?q=記事', '/sitemap.xml'] as $u) {
+    get($app, $u);
+}
+clearstatcache();
+ok(filemtime($file) === $mtime && json_decode((string)file_get_contents($file), true)['built_at'] === $builtAt, 'content が変わらなければ index.json は作り直さない（validate を実行しない）');
+writePost($s, 'two', ['title' => '記事ふたつめ', 'published_at' => date('c', NOW - 86400 * 8)]);
+touch($s->postsDir() . '/2026/two.md', time() + 120);
+touch($s->postsDir(), time() + 120);
+ok(get(new App($s, NOW), '/posts/two/')->status === 200, 'content が更新されたら次のアクセスで作り直す');
+
+// ================================================================ 10. 固定ページの slug
+group('固定ページの slug が予約済みのパスと衝突したらエラー');
+$s = makeSite('pages');
+foreach (['search', 'rss', 'posts', 'sitemap', 'feed', 'Bad_Name', 'about'] as $pg) {
+    file_put_contents($s->pagesDir() . "/{$pg}.md", "---\ntitle: {$pg}\n---\n本文\n");
+}
+$repo = new PostRepository($s, NOW);
+$repo->rebuild();
+$pe = [];
+foreach ($repo->pageErrors() as $row) {
+    $pe[$row['slug']] = implode(' ', $row['errors']);
+}
+foreach (['search', 'rss', 'posts', 'sitemap', 'feed'] as $pg) {
+    ok(has($pe[$pg] ?? '', '予約済みのパスと衝突'), "固定ページ {$pg}.md → エラー");
+}
+ok(has($pe['Bad_Name'] ?? '', '英小文字・数字・ハイフン'), '不正な slug の固定ページ → エラー');
+ok(!isset($pe['about']), 'about.md はエラーなし');
+$app = new App($s, NOW);
+ok(get($app, '/rss/')->status === 404, '衝突した固定ページ（/rss/）は表示しない');
+ok(!has(get($app, '/about/')->body, 'href="/rss/"'), 'フッターにも出さない');
+$cliOut = [];
+exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(MF_ROOT . '/tools/validate.php') . ' kikinzoku --json 2>&1', $cliOut);
+ok(has(implode('', $cliOut), '"pages": []'), 'kikinzoku の固定ページは衝突なし');
+
+// ================================================================ 11. Markdown の表
+group('Markdown の表');
+$md = MF\Markdown::render("前の段落。\n\n| 刻印 | 純度 | 金額 |\n|:---|:---:|---:|\n| K18 / 750 | 75% | **1,000**円 |\n| <b>x</b> | [a](javascript:alert(1)) | `c` |\n\n後の段落。\n")['html'];
+ok(has($md, '<table>') && substr_count($md, '<tr>') === 3, '表（見出し1行＋データ2行）になる');
+ok(has($md, '<th style="text-align: left;">刻印</th>') && has($md, '<th style="text-align: center;">純度</th>') && has($md, '<td style="text-align: right;"><strong>1,000</strong>円</td>'), '列の揃えとセル内の強調');
+ok(has($md, '&lt;b&gt;x&lt;/b&gt;') && !has($md, 'javascript:'), 'セル内の HTML・危険なリンクも無害化');
+$k = Site::load('kikinzoku');
+$app = new App($k, strtotime('2026-12-07 12:00:00'));
+$kokuin = get($app, '/posts/sample-kokuin-mikata/')->body;
+ok(has($kokuin, '<th>刻印</th>') && has($kokuin, '<td>K18 / 750</td>') && has($kokuin, '<td>58.5%</td>'), 'sample-kokuin-mikata の表が表示される');
+$tesuryo = get($app, '/posts/sample-tesuryo-kakunin/')->body;
+preg_match('#<table>.*?</table>#s', $tesuryo, $tm);
+ok(isset($tm[0]) && has($tm[0], '<th>手数料</th>') && substr_count($tm[0], '<tr>') === 4, 'sample-tesuryo-kakunin の表（見出し＋3行）が表示される');
+ok(!has($kokuin, '|---|') && !has($tesuryo, '|---|'), '表の区切り行が文字のまま残っていない');
+
+// ================================================================ 12. check-links のリンク収集（通信はしない）
+group('check-links のリンク収集');
+$lc = new MF\LinkCollector($k);
+$ext = $lc->extract('<a href="https://example.com/a?x=1&amp;y=2">a</a> <a href="https://kin-urumae.com/about/">self</a> <a href="/posts/x/">rel</a> <a href="mailto:a@b">m</a>');
+ok($ext === ['https://example.com/a?x=1&y=2'], '外部の http(s) リンクだけを取り出し、&amp; を戻す');
+$links = $lc->collect();
+ok(isset($links['https://gold.tanaka.co.jp/commodity/souba/']) && in_array('content/tools/kaitori-simulator.php', $links['https://gold.tanaka.co.jp/commodity/souba/'], true), 'ツールページのリンクを集める');
+ok(isset($links['https://www.no-trouble.caa.go.jp/']), '予約中の記事の sources も集める');
+ok(!array_filter(array_keys($links), static fn($u) => has($u, '{{')), 'プレースホルダーが壊れたリンクがない');
+ok(has(get($app, '/about/')->body, '<td><a href="https://kin-urumae.com/">https://kin-urumae.com/</a></td>'), '運営者情報の URL 欄が正しいリンクになる');
+
+// ================================================================ 13. 日本語の見出しと index.json
+group('日本語の見出しを壊さず、index.json を正しく書き出す');
+$s = makeSite('utf8');
+writePost($s, 'jp-heading', ['title' => '日本語見出しの記事'], "## 訪問購入とは\n\n本文。\n\n## 困ったときの相談先\n\n本文。\n\n## 引き渡し\u{3000}拒絶権\n\n本文。\n");
+$repo = new PostRepository($s, NOW, true);
+$repo->rebuild();
+$raw = (string)file_get_contents($repo->indexFile());
+$json = json_decode($raw, true);
+ok(is_array($json) && json_last_error() === JSON_ERROR_NONE, 'index.json は正しい JSON（空ファイルにならない）');
+ok(($json['posts'][0]['h2'] ?? []) === ['訪問購入とは', '困ったときの相談先', "引き渡し\u{3000}拒絶権"], '「入」（E5 85 A5）などを含む見出しが途中で切れない');
+ok(get(new App($s, NOW, false), '/posts/jp-heading/')->status === 200, '本番モードでその index.json を読める');
+$k = Site::load('kikinzoku');
+(new PostRepository($k, strtotime('2026-12-07 12:00:00'), true))->rebuild();
+$kp = new App($k, strtotime('2026-12-07 12:00:00'), false);
+ok(get($kp, '/posts/sample-kokuin-mikata/')->status === 200 && get($kp, '/posts/sample-ihin-kikinzoku/')->status === 404, 'kikinzoku の index.json を本番モードで読める');
+
+// ================================================================ 14. validate --deploy
+group('validate --deploy（アップロードしてよいかの判定）');
+$s = makeSite('deploy');
+writePost($s, 'live-post', ['title' => '公開中の記事', 'published_at' => date('c', NOW - 86400 * 10)]);
+writePost($s, 'reserved-ok', ['title' => '予約中で問題のない記事', 'published_at' => date('c', NOW + 86400 * 3)]);
+writePost($s, 'reserved-ng', ['title' => '予約中で出典のない記事', 'type' => 'research', 'published_at' => date('c', NOW + 86400 * 4)]);
+writePost($s, 'draft-ng', ['title' => '品質の足りない下書き', 'status' => 'draft', 'published_at' => null, 'quality' => ['total' => 5]]);
+$snapshot = $GLOBALS['tmpRoot'] . '/deploy-last.index.json';
+$r = MF\DeployCheck::run($s, $snapshot, NOW);
+$pendingTargets = array_map(static fn($x) => basename($x['target']), $r['pending']);
+ok($r['ok'] && !$r['compared'], '控えがない初回は比較せず、draft・予約中のエラーだけなら通る');
+ok(in_array('reserved-ng.md', $pendingTargets, true) && in_array('draft-ng.md', $pendingTargets, true), 'draft・予約中のエラーは一覧に出す');
+copy($s->cacheDir() . '/index.json', $snapshot); // アップロード成功 → 控えを保存（mark-deployed 相当）
+
+writePost($s, 'draft-ng2', ['title' => '別の不合格の下書き', 'status' => 'draft', 'published_at' => null, 'quality' => ['total' => 3]]);
+$r = MF\DeployCheck::run($s, $snapshot, NOW);
+ok($r['ok'] && $r['compared'], '控えと比べても、draft・予約中のエラーだけなら --deploy は通る');
+
+// 前回は表示できた予約記事を、編集ミスでエラーにした
+writePost($s, 'reserved-ok', ['title' => '予約中で問題のない記事', 'published_at' => date('c', NOW + 86400 * 3), 'quality' => ['total' => 9]]);
+$r = MF\DeployCheck::run($s, $snapshot, NOW);
+$newly = array_values(array_filter($r['blockers'], static fn($b) => $b['type'] === 'newly_blocked'));
+ok(!$r['ok'] && count($newly) === 1 && basename($newly[0]['target']) === 'reserved-ok.md', '前回は表示できた記事が編集でエラーになると --deploy が止まる');
+ok(has(implode('', $newly[0]['reasons']), 'quality.total'), '止める理由（エラーの内容）を出す');
+// サーバー上で公開日を過ぎて表示が始まっていても（live.json に未記録でも）同じ
+ok(!MF\DeployCheck::run($s, $snapshot, NOW + 86400 * 5)['ok'], 'サーバーで表示が始まった後（live.json 未記録）でも止まる');
+writePost($s, 'reserved-ok', ['title' => '予約中で問題のない記事', 'published_at' => date('c', NOW + 86400 * 3)]);
+ok(MF\DeployCheck::run($s, $snapshot, NOW)['ok'], '直せば通る');
+
+// 公開中の記事のエラー
+writePost($s, 'live-post', ['title' => '公開中の記事', 'published_at' => date('c', NOW - 86400 * 10), 'category' => 'nope']);
+$r = MF\DeployCheck::run($s, $snapshot, NOW);
+ok(!$r['ok'] && $r['blockers'][0]['type'] === 'live_error' && has(implode('', $r['blockers'][0]['reasons']), PostRepository::LIVE_PREFIX), '公開中の記事のエラーで --deploy が止まる');
+writePost($s, 'live-post', ['title' => '公開中の記事', 'published_at' => date('c', NOW - 86400 * 10)]);
+
+// 削除・draft への変更は意図した変更として止めない（一覧には出す）
+unlink($s->postsDir() . '/2026/live-post.md');
+touch($s->postsDir(), time() + 10);
+$r = MF\DeployCheck::run($s, $snapshot, NOW);
+ok($r['ok'] && count($r['notices']) === 1 && has($r['notices'][0]['reasons'][0], '削除'), '記事の削除は止めずに一覧に出す');
+
+// 固定ページの slug の衝突
+file_put_contents($s->pagesDir() . '/search.md', "---\ntitle: x\n---\nx\n");
+$r = MF\DeployCheck::run($s, $snapshot, NOW);
+ok(!$r['ok'] && $r['blockers'][0]['type'] === 'page', '固定ページの slug の衝突で止まる');
+unlink($s->pagesDir() . '/search.md');
+
+// 控えが壊れている
+file_put_contents($snapshot . '.bad', '{');
+ok(!MF\DeployCheck::run($s, $snapshot . '.bad', NOW)['ok'], '控えが読めないときは止まる');
+
+// index.json を生成できない
+$s2 = makeSite('deploy-noindex');
+writePost($s2, 'a-post', ['title' => '記事']);
+rrmdir($s2->cacheDir());
+file_put_contents($s2->cacheDir(), 'これはディレクトリではない');
+set_error_handler(static fn() => true); // この確認で意図的に起こす書き込み失敗の警告は数えない
+$r = MF\DeployCheck::run($s2, null, NOW);
+restore_error_handler();
+ok(!$r['ok'] && $r['blockers'][0]['type'] === 'index', 'index.json を生成できないときは止まる');
+
+// CLI（kikinzoku）
+$cli = static function (string $args) {
+    $out = [];
+    exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(MF_ROOT . '/tools/validate.php') . ' kikinzoku --deploy ' . $args . ' 2>&1', $out, $code);
+    return [$code, implode("\n", $out)];
+};
+[$code, $out] = $cli('--last-deployed=' . escapeshellarg($GLOBALS['tmpRoot'] . '/none.json'));
+ok($code === 0 && has($out, 'sample-ihin-kikinzoku') && has($out, '公開を止めている記事'), 'kikinzoku：予約中の不合格記事は一覧に出し、終了コード 0');
+$fake = json_decode((string)file_get_contents($k->cacheDir() . '/index.json'), true);
+foreach ($fake['posts'] as &$fp) {
+    if ($fp['slug'] === 'sample-ihin-kikinzoku') {
+        $fp['errors'] = []; // 前回のデプロイ時は表示できた、という控え
+    }
+}
+unset($fp);
+file_put_contents($GLOBALS['tmpRoot'] . '/kikinzoku-last.json', json_encode($fake));
+[$code, $out] = $cli('--last-deployed=' . escapeshellarg($GLOBALS['tmpRoot'] . '/kikinzoku-last.json'));
+ok($code === 1 && has($out, '今回のデプロイで表示されなくなる記事') && has($out, 'sample-ihin-kikinzoku'), 'kikinzoku：前回は表示できた記事がブロックされると終了コード 1 で一覧を出す');
+
+// ================================================================ 15. PHP の警告
+group('PHP の Deprecated・Notice・Warning（E_ALL）');
+ok($GLOBALS['mf_php_errors'] === [], 'テスト全体で PHP の警告が0件' . ($GLOBALS['mf_php_errors'] ? "\n    " . implode("\n    ", array_unique($GLOBALS['mf_php_errors'])) : ''));
+ok(error_reporting() === E_ALL, 'error_reporting は E_ALL');
+
+// ================================================================ 結果
+$fail = $GLOBALS['mf_fail'];
+printf("\n%d 件成功、%d 件失敗\n", $GLOBALS['mf_pass'], count($fail));
+foreach ($fail as $f) {
+    echo "  ✗ {$f}\n";
+}
+exit($fail === [] ? 0 : 1);

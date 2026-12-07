@@ -1,0 +1,51 @@
+# 貴金属売る前に読むサイト：初期キーワード
+# 方針：最初の30本ほどは「アイテム別」「状況別」のロングテールを中心にし、
+#       「相場」のような激戦キーワードはサイトの評価が付いてから狙う。
+
+angles:   # 切り口（plan-ideas で使う）
+  - 悩み・疑問
+  - 比較
+  - 手順
+  - 費用・金額の目安
+  - 失敗例・注意点
+  - 選び方・判断基準
+  - チェックリスト
+  - モデルケース
+  - Q&A
+
+keywords:
+  souba:
+    - { kw: 金 買取 相場, priority: low }       # 激戦。後回し
+    - { kw: 18金 買取 価格, priority: low }
+    - { kw: プラチナ 買取 相場, priority: mid }
+    - { kw: 金 相場 今後, priority: low }
+    - { kw: 金 売る タイミング, priority: mid }
+  hinni:
+    - { kw: 金 刻印 見方, priority: high }
+    - { kw: K18 K24 違い, priority: mid }
+    - { kw: 金メッキ 見分け方, priority: high }
+    - { kw: 刻印なし 金 売れる, priority: high }
+  urikata:
+    - { kw: 金 買取 手数料, priority: high }
+    - { kw: 金 買取 減額, priority: high }
+    - { kw: 店頭 宅配 出張 買取 違い, priority: high }
+    - { kw: 金 買取 比較 方法, priority: mid }
+    - { kw: 金 買取 本人確認, priority: high }
+  item:
+    - { kw: 喜平ネックレス 売る, priority: high }
+    - { kw: 切れたネックレス 買取, priority: high }
+    - { kw: 片方 ピアス 売る, priority: high }
+    - { kw: 金歯 買取, priority: high }
+    - { kw: ダイヤ付き 指輪 買取, priority: high }
+    - { kw: 金貨 買取, priority: mid }
+    - { kw: インゴット 売却, priority: mid }
+    - { kw: 銀 買取, priority: mid }
+  situation:
+    - { kw: 遺品 貴金属 売却, priority: high }
+    - { kw: 婚約指輪 売る, priority: high }
+  zeikin:
+    - { kw: 金 売却 税金, priority: mid }
+    - { kw: 金 売却 確定申告, priority: mid }
+  trouble:
+    - { kw: 押し買い 訪問購入, priority: high }
+    - { kw: 貴金属 クーリングオフ, priority: high }
