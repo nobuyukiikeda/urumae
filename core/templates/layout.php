@@ -49,7 +49,7 @@ $logo = $site->str('theme.logo_text', $site->name());
   <nav class="cat-nav" aria-label="カテゴリ">
     <ul class="wrap">
       <?php foreach ($site->categories() as $slug => $name): ?>
-      <li><a href="/category/<?= $this->e($slug) ?>/"><?= $this->e($name) ?></a></li>
+      <li><a href="/category/<?= $this->e($slug) ?>/"><?= \MF\Icons::svg($site->categoryIcon((string)$slug)) ?><?= $this->e($name) ?></a></li>
       <?php endforeach; ?>
     </ul>
   </nav>

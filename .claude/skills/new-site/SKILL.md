@@ -22,7 +22,7 @@ argument-hint: <slug> <テーマ>
 1. `php tools/new-site.php <slug>` を実行する（既にあれば止まって報告）。このスキルの slug は省略できない。
    作ったら「対象サイト：<サイト名>（<slug>）」と表示し、以下はこの slug を明示して tools に渡す
 2. guide.md を読み、site.yml を埋める：name、tagline、domain（このサイト用の独自ドメイン。未定なら example.com のまま）、concept、
-   personas（顕在層・潜在層 各2〜5）、neutrality_rules、ymyl、research_categories、categories（5〜8個）、
+   personas（顕在層・潜在層 各2〜5）、neutrality_rules、ymyl、research_categories、categories（5〜8個。各カテゴリに icon も付ける：core/Icons.php の名前から内容に合うもの）、
    operator、theme、tools（作るなら spec だけ書く）、style（4〜6行）。preview_token と slug は変えない
 3. keywords.yml を埋める：カテゴリ slug ごとに、キーワードを合計10〜30個。priority は仮置きでよい
 4. content/pages の about / privacy / disclaimer / contact をサイトに合わせて書き換える。

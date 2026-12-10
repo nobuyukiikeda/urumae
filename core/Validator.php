@@ -269,6 +269,22 @@ final class Validator
                 $err($p, "category が site.yml に定義されていません（{$p['category']}）");
             }
 
+            // 冒頭の「この記事でわかること」と本文の囲み
+            $summary = $p['summary'] ?? [];
+            if (isset($meta['summary']) && !is_array($meta['summary'])) {
+                $warn($p, 'summary は箇条書き（YAML のリスト）で書いてください');
+            } elseif (count($summary) > 5) {
+                $warn($p, sprintf('summary が多すぎます（%d 項目。3〜4項目が目安）', count($summary)));
+            }
+            foreach ($summary as $s) {
+                if (mb_strlen($s, 'UTF-8') > 60) {
+                    $warn($p, 'summary の1項目が長すぎます（60字まで）：「' . mb_substr($s, 0, 20, 'UTF-8') . '…」');
+                }
+            }
+            foreach (Markdown::unknownCallouts($p['body']) as $t) {
+                $warn($p, "囲みの種類 [!{$t}] は使えません（" . implode('・', array_keys(Markdown::CALLOUTS)) . '）');
+            }
+
             // 出典
             if ($site->requiresSources($p) && $p['sources'] === []) {
                 $err($p, 'research 扱いの記事なのに sources が空です');

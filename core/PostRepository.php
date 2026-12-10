@@ -16,7 +16,7 @@ namespace MF;
  */
 final class PostRepository
 {
-    public const INDEX_VERSION = 4;
+    public const INDEX_VERSION = 5;
     public const LIVE_PREFIX = '公開中のため表示を継続：';
 
     private Site $site;
@@ -389,6 +389,8 @@ final class PostRepository
             'keyword' => (string)($meta['keyword'] ?? ''),
             'angle' => (string)($meta['angle'] ?? ''),
             'sources' => array_values(array_filter(array_map(static fn($s) => Text::trim((string)$s), (array)($meta['sources'] ?? [])), static fn($s) => $s !== '')),
+            // 記事冒頭の「この記事でわかること」（任意）
+            'summary' => array_values(array_filter(array_map(static fn($s) => Text::trim(is_scalar($s) ? (string)$s : ''), (array)($meta['summary'] ?? [])), static fn($s) => $s !== '')),
             'quality' => $quality,
             'quality_total' => $total,
             'sponsored' => ($meta['sponsored'] ?? false) === true,

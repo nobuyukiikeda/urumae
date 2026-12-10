@@ -35,6 +35,7 @@ argument-hint: [slug] <本数>
    公的機関・業界団体・公表ページを優先する。出典を付けられない数値は書かないか「目安」とぼかす
 4. **書く**：writing.md に沿って、雛形の front matter（description、tags、type、sources）と本文を書く。
    site.yml の neutrality_rules と style は必ず守る。独自の要素を最低1つ、できれば2つ入れる。
+   front matter の summary（3〜4項目）と、本文の囲み（2〜4個）も書く（writing.md の「囲み」）。
    **字数はネタの length を目標にする**（start の出力に表示される。short 1,000〜1,500字／standard 2,000〜3,000字／long 3,000字以上）。
    水増しは禁止（writing.md の「字数と水増し」）。目標に届かないときは、読者の役に立つ情報（条件別の分岐、具体例、注意点など）を足す。
    それが無理なら `php tools/ideas.php <slug> set <id> --length=short` にして、短いまま出す

@@ -21,6 +21,13 @@ img{max-width:100%;height:auto}
 .cat-nav li{flex:none}
 .cat-nav a{display:block;padding:.3rem .85rem;border:1px solid var(--line);border-radius:999px;background:var(--bg);text-decoration:none;color:var(--text);transition:border-color .15s,color .15s}
 .cat-nav a:hover,.cat-nav a:focus-visible{border-color:var(--primary);color:var(--primary)}
+.cat-nav a{display:inline-flex;align-items:center;gap:.35rem}
+.cat-nav .icon{color:var(--primary)}
+
+/* アイコン（core/Icons.php の SVG） */
+.icon{flex:none;width:1.05em;height:1.05em;vertical-align:-.17em}
+.cat-label{display:inline-flex;align-items:center;gap:.3rem}
+.cat-label .icon{color:var(--primary)}
 
 main.wrap{padding-top:1rem;padding-bottom:3rem;min-height:60vh}
 .breadcrumb ol{display:flex;flex-wrap:wrap;list-style:none;margin:0 0 1rem;padding:0;font-size:.8rem;color:var(--muted);line-height:1.6}
@@ -35,26 +42,53 @@ main.wrap{padding-top:1rem;padding-bottom:3rem;min-height:60vh}
 .card a{display:block;padding:1.1rem 0;text-decoration:none;color:var(--text)}
 .card-title{display:block;font-weight:700;line-height:1.6}
 .card a:hover .card-title{color:var(--primary)}
-.card-meta{display:block;font-size:.78rem;color:var(--muted)}
+.card-meta{display:flex;flex-wrap:wrap;align-items:center;gap:.1rem .8rem;font-size:.78rem;color:var(--muted);margin-top:.15rem}
 .card-desc{display:block;font-size:.88rem;color:var(--muted);line-height:1.7;margin-top:.2rem}
 .pager{display:flex;justify-content:space-between;align-items:center;margin-top:1.5rem;font-size:.9rem}
 .cat-list{padding-left:1.2rem}
+.cat-list li{margin:.3rem 0}
 .count{color:var(--muted);font-size:.85rem}
 
 .post-title{font-size:1.45rem;line-height:1.55;margin:.2rem 0 .5rem}
 .post-meta{display:flex;flex-wrap:wrap;gap:.2rem 1rem;font-size:.8rem;color:var(--muted);margin:0 0 1.2rem}
 .post-body{overflow-wrap:anywhere}
-.post-body h2{font-size:1.3rem;line-height:1.5;margin:2.6rem 0 1rem;padding:.4rem .7rem;background:var(--soft);border-left:5px solid var(--primary)}
+.post-body{counter-reset:h2}
+.post-body h2{position:relative;font-size:1.3rem;line-height:1.5;margin:2.8rem 0 1.1rem;padding:.5rem .8rem .5rem 3.1rem;background:var(--soft);border-left:5px solid var(--primary);border-radius:0 6px 6px 0}
+.post-body h2::before{counter-increment:h2;content:counter(h2,decimal-leading-zero);position:absolute;left:.7rem;top:.62rem;min-width:1.85rem;padding:0 .3rem;border-radius:4px;background:var(--primary);color:#fff;font-size:.78rem;font-weight:700;line-height:1.6rem;text-align:center;letter-spacing:.03em}
 .post-body h3{font-size:1.12rem;line-height:1.5;margin:2rem 0 .8rem;padding-bottom:.2rem;border-bottom:2px solid var(--line)}
 .post-body p{margin:0 0 1.3em}
 .post-body ul,.post-body ol{padding-left:1.4em;margin:0 0 1.3em}
 .post-body li{margin:.2em 0}
 .post-body blockquote{margin:0 0 1.3em;padding:.6rem 1rem;border-left:4px solid var(--line);background:var(--soft);color:var(--muted)}
 .post-body table{border-collapse:collapse;width:100%;margin:0 0 1.5em;font-size:.9rem;line-height:1.6;display:block;overflow-x:auto}
-.post-body th,.post-body td{border:1px solid var(--line);padding:.45rem .6rem;text-align:left;vertical-align:top}
-.post-body th{background:var(--soft);white-space:nowrap}
+.post-body th,.post-body td{border:1px solid var(--line);padding:.45rem .6rem;text-align:left;vertical-align:top;overflow-wrap:normal;min-width:4.5em}
+.post-body th{background:var(--soft);background:color-mix(in srgb,var(--primary) 10%,#fff);white-space:nowrap}
+.post-body tbody tr:nth-child(even) td{background:#fafbfb}
+.post-body strong{background:linear-gradient(transparent 62%,color-mix(in srgb,var(--primary) 18%,#fff) 62%)}
+
+/* この記事でわかること（front matter の summary） */
+.summary{border:2px solid var(--line);border-color:color-mix(in srgb,var(--primary) 35%,#fff);border-radius:10px;padding:.9rem 1.1rem .7rem;margin:0 0 1.6rem;background:var(--soft);background:color-mix(in srgb,var(--primary) 5%,#fff)}
+.summary-title{display:flex;align-items:center;gap:.45rem;margin:0 0 .4rem;font-weight:700;font-size:.98rem;color:var(--primary)}
+.summary ul{list-style:none;margin:0;padding:0;font-size:.93rem;line-height:1.7}
+.summary li{display:flex;gap:.5rem;margin:.35rem 0}
+.summary li .icon{margin-top:.3em;color:var(--primary)}
+
+/* 本文の囲み（> [!POINT] など） */
+.callout{--c:var(--primary);margin:1.6em 0;padding:.8rem 1rem .2rem;border:1px solid var(--line);border-color:color-mix(in srgb,var(--c) 30%,#fff);border-left:4px solid var(--c);border-radius:0 8px 8px 0;background:var(--soft);background:color-mix(in srgb,var(--c) 6%,#fff)}
+.callout-title{display:flex;align-items:flex-start;gap:.45rem;margin:0 0 .6rem;font-weight:700;line-height:1.6;color:var(--c)}
+.callout-title .callout-icon{display:inline-flex;margin-top:.2em}
+.callout-title .icon{width:1.15em;height:1.15em}
+.callout-body{font-size:.95rem;line-height:1.8}
+.callout-body p,.callout-body ul,.callout-body ol,.callout-body table{margin-bottom:.8em}
+.callout-body strong{background:none;color:var(--text)}
+.post-body li.task{list-style:none;position:relative}
+.post-body li.task::before{content:"";position:absolute;left:-1.35em;top:.42em;width:.95em;height:.95em;border:2px solid currentColor;border-radius:3px;opacity:.55}
+.callout-note{--c:#475569}
+.callout-warn{--c:#b42318}
+.callout-example{--c:#1d5fa8}
+.callout-check{--c:#1f7a3d}
 .post-body code{background:var(--soft);padding:.1em .3em;border-radius:3px;font-size:.9em}
-.toc{border:1px solid var(--line);border-radius:8px;padding:.8rem 1rem;margin:0 0 2rem;font-size:.9rem;line-height:1.7}
+.toc{border:1px solid var(--line);border-radius:8px;padding:.8rem 1rem;margin:0 0 2rem;font-size:.9rem;line-height:1.7;background:var(--bg)}
 .toc-title{font-weight:700;margin:0 0 .3rem}
 .toc ol{margin:0;padding-left:1.3rem}
 .toc .toc-h3{margin-left:1rem;list-style:circle;font-size:.85rem}

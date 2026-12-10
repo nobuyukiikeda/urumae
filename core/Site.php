@@ -96,6 +96,18 @@ final class Site
         return $out;
     }
 
+    /** カテゴリのアイコン名（site.yml の categories[].icon。Icons にない名前や未指定なら空文字） */
+    public function categoryIcon(string $slug): string
+    {
+        foreach ((array)$this->get('categories', []) as $c) {
+            if (is_array($c) && (string)($c['slug'] ?? '') === $slug) {
+                $icon = (string)($c['icon'] ?? '');
+                return Icons::has($icon) ? $icon : '';
+            }
+        }
+        return '';
+    }
+
     public function categoryName(string $slug): string
     {
         return $this->categories()[$slug] ?? $slug;

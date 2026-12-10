@@ -16,7 +16,7 @@ ymyl: false
 research_categories: []    # 常に research 扱い（出典必須）にするカテゴリ
 
 categories:
-  - { slug: general, name: 一般 }
+  - { slug: general, name: 一般, icon: folder }   # icon：chart search scale ring box document alert folder bulb info calc check list（省略可）
 
 operator:
   name: サイト名編集部

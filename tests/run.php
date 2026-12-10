@@ -751,6 +751,24 @@ preg_match('#<table>.*?</table>#su', $tesuryo, $tm);
 ok(isset($tm[0]) && has($tm[0], '<th>手数料</th>') && substr_count($tm[0], '<tr>') === 4, 'sample-tesuryo-kakunin の表（見出し＋3行）が表示される');
 ok(!has($kokuin, '|---|') && !has($tesuryo, '|---|'), '表の区切り行が文字のまま残っていない');
 
+// ================================================================ 11b. 本文の囲み・アイコン・summary
+group('本文の囲み・アイコン・summary');
+$co = MF\Markdown::render("前。\n\n> [!WARN] GPは**地金**ではない\n> 本文1。\n>\n> - A\n> - B\n\n> [!POINT]\n> 結論。\n\n> [!FOO] x\n\n> 普通の引用\n> 2行目\n\n> [!NOTE] <script>alert(1)</script>\n> [a](javascript:alert(1))\n")['html'];
+ok(has($co, '<div class="callout callout-warn">') && has($co, '<span>GPは<strong>地金</strong>ではない</span>') && has($co, '<div class="callout-body">'), '[!WARN] 見出し付きの囲みになり、見出しの中の Markdown も効く');
+ok(has($co, '<li>A</li>') && has($co, '<p>本文1。</p>'), '囲みの中の段落・リストも Markdown になる');
+ok(has($co, '<div class="callout callout-point">') && has($co, '<span>ポイント</span>') && has($co, '<p>結論。</p>'), '見出しを省略すると種類の名前になり、空行をはさんだ次の引用と混ざらない');
+ok(has($co, "<blockquote>\n<p>[!FOO] x</p>") && has($co, "<blockquote>\n<p>普通の引用\n2行目</p>"), '知らない種類とふつうの引用は blockquote のまま');
+ok(has($co, '&lt;script&gt;') && !has($co, '<script') && !has($co, 'javascript:'), '囲みの見出し・本文の HTML と危険なリンクも無害化');
+ok(substr_count($co, '<svg class="icon"') === 3 && has($co, 'aria-hidden="true"'), '囲みにはアイコン（装飾、aria-hidden）が付く');
+$task = MF\Markdown::render("> [!CHECK] 確認\n> - [ ] 刻印\n> - [x] 重さ\n\n- [ ] 外\n- ふつう\n")['html'];
+ok(substr_count($task, '<li class="task">') === 3 && !has($task, '[ ]') && !has($task, '[x]') && has($task, '<li>ふつう</li>'), 'チェックリスト（- [ ]）は四角の印付きの項目になる');
+ok(MF\Markdown::unknownCallouts("> [!FOO] x\n> [!point] y\n") === ['FOO'], '知らない種類の囲みを validate 用に検出（大文字小文字は区別しない）');
+ok(MF\Markdown::plain("> [!POINT] 見出し\n> 本文") === "見出し\n本文", '文字数・抜粋では [!POINT] を数えない');
+ok(MF\Icons::svg('nope') === '' && has(MF\Icons::svg('chart'), '<polyline'), '知らないアイコン名は空、知っている名前は SVG');
+ok($k->categoryIcon('souba') === 'chart' && $k->categoryIcon('nope') === '', 'site.yml の categories[].icon を返す（未定義なら空）');
+$kinHome = get($app, '/')->body;
+ok(has($kinHome, '<svg class="icon"') && has($kinHome, 'class="cat-label"'), 'カテゴリナビとカードにアイコンが出る');
+
 // ================================================================ 12. check-links のリンク収集（通信はしない）
 group('check-links のリンク収集');
 $lc = new MF\LinkCollector($k);

@@ -252,6 +252,7 @@ try {
                     'tags' => [], 'type' => $type === '' ? 'column' : $type, 'length' => (string)($idea['length'] ?? 'standard'),
                     'status' => 'draft', 'published_at' => null, 'updated_at' => null,
                     'keyword' => (string)$idea['keyword'], 'angle' => (string)$idea['angle'], 'sources' => [],
+                    'summary' => [],
                     'quality' => ['intent' => 0, 'originality' => 0, 'accuracy' => 0, 'readability' => 0, 'total' => 0],
                     'sponsored' => false, 'noindex' => false,
                 ];

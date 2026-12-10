@@ -28,13 +28,13 @@ ymyl: false
 research_categories: [zeikin, trouble, souba]   # 常に research 扱い（出典必須）
 
 categories:
-  - { slug: souba,     name: 相場・価格のしくみ }
-  - { slug: hinni,     name: 品位・刻印の見分け方 }
-  - { slug: urikata,   name: 売り方・業者の比べ方 }
-  - { slug: item,      name: アイテム別の売り方 }
-  - { slug: situation, name: 状況別（遺品・相続・整理） }
-  - { slug: zeikin,    name: 税金・手続き }
-  - { slug: trouble,   name: トラブル・注意点 }
+  - { slug: souba,     name: 相場・価格のしくみ,        icon: chart }
+  - { slug: hinni,     name: 品位・刻印の見分け方,      icon: search }
+  - { slug: urikata,   name: 売り方・業者の比べ方,      icon: scale }
+  - { slug: item,      name: アイテム別の売り方,        icon: ring }
+  - { slug: situation, name: 状況別（遺品・相続・整理）, icon: box }
+  - { slug: zeikin,    name: 税金・手続き,              icon: document }
+  - { slug: trouble,   name: トラブル・注意点,          icon: alert }
 
 operator:
   name: 貴金属売る前に読むサイト編集部

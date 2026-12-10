@@ -119,6 +119,8 @@ keyword: 切れたネックレス 買取
 angle: 失敗例
 sources:
   - https://example.com/...
+summary:                # 任意。記事冒頭の「この記事でわかること」（3〜4項目）
+  - 切れたままでも、地金として買取に出せる
 quality:
   intent: 5
   originality: 4
@@ -128,7 +130,7 @@ quality:
 sponsored: false
 noindex: false
 ---
-本文（Markdown）
+本文（Markdown）。引用の1行目を `> [!POINT]`・`[!NOTE]`・`[!WARN]`・`[!EXAMPLE]`・`[!CHECK]` にするとアイコン付きの囲みになる
 ```
 
 ## 6. 機能要件
@@ -204,7 +206,7 @@ personas: { 顕在層: [], 潜在層: [] }
 neutrality_rules: []       # 任意。記事作成スキルが必ず守るルール
 ymyl: false
 research_categories: []
-categories: [ { slug:, name: } ]
+categories: [ { slug:, name:, icon: } ]   # icon は core/Icons.php の名前（省略可）
 operator: { name:, contact_url:, related_businesses: [] }
 ads: { mode: none, adsense_client: }
 analytics: { ga4_id:, gsc_verification: }

@@ -8,9 +8,23 @@ namespace MF;
  * - Parsedown のセーフモード：本文中の生 HTML はすべてエスケープ、javascript: などの危険な URL は無効化
  * - h2/h3 に id を付け、目次を作る
  * - sponsored の記事では外部リンクに rel="sponsored" を付ける
+ * - 引用の1行目が [!POINT] などなら、アイコン付きの囲みにする（CALLOUTS）
+ *     > [!WARN] GPは地金として売れません
+ *     > 本文…
+ *   [!TYPE] の後ろは囲みの見出し（省略すると種類の名前）。知らない種類はふつうの引用のまま
  */
 final class Markdown extends \Parsedown
 {
+    /** 囲みの種類 => [見出しの既定値, アイコン] */
+    public const CALLOUTS = [
+        'POINT'   => ['ポイント', 'bulb'],
+        'NOTE'    => ['補足', 'info'],
+        'WARN'    => ['注意', 'alert'],
+        'EXAMPLE' => ['計算例', 'calc'],
+        'CHECK'   => ['チェック', 'check'],
+    ];
+    private const CALLOUT_RE = '/^\[!([A-Za-z]+)\][ \t]*(.*)$/u';
+
     /** @var list<array{level:int,id:string,text:string}> */
     private array $toc = [];
     private int $headingSeq = 0;
@@ -39,6 +53,8 @@ final class Markdown extends \Parsedown
         $md->linkable = $linkable;
         $md->markPending = $markPending;
         $html = $md->text($markdown);
+        // チェックリスト（- [ ] 項目）：先頭の [ ] を外し、四角の印を付ける（CSS の .task）
+        $html = preg_replace('#<li>(\s*<p>)?\[[ xX]\][ \t]+#u', '<li class="task">$1', $html) ?? $html;
         $h2 = [];
         foreach ($md->toc as $t) {
             if ($t['level'] === 2) {
@@ -98,6 +114,7 @@ final class Markdown extends \Parsedown
         $s = preg_replace('/!\[[^\]]*\]\([^)]*\)/u', '', $s) ?? $s;
         $s = preg_replace('/\[([^\]]*)\]\([^)]*\)/u', '$1', $s) ?? $s;
         $s = preg_replace('/^\s{0,3}(#{1,6}|>|[-*+]|\d+\.)\s*/mu', '', $s) ?? $s;
+        $s = preg_replace('/^\[![A-Za-z]+\][ \t]*/mu', '', $s) ?? $s;
         $s = str_replace(['**', '__', '`', '|'], '', $s);
         $s = preg_replace('/^[\s:\-]+$/mu', '', $s) ?? $s;
         return trim($s);
@@ -122,6 +139,67 @@ final class Markdown extends \Parsedown
             $this->toc[] = ['level' => (int)substr($name, 1), 'id' => $id, 'text' => self::plain($text)];
         }
         return $block;
+    }
+
+    /** 空行をはさんだ引用は Parsedown ではつながるが、囲みの前後では別のブロックに分ける */
+    protected function blockQuoteContinue($Line, array $Block)
+    {
+        if (isset($Block['interrupted']) && $Line['text'][0] === '>') {
+            $first = (string)($Block['element']['text'][0] ?? '');
+            $next = (string)preg_replace('/^>[ ]?/', '', $Line['text']);
+            if (preg_match(self::CALLOUT_RE, $first) || preg_match(self::CALLOUT_RE, $next)) {
+                return null;
+            }
+        }
+        return parent::blockQuoteContinue($Line, $Block);
+    }
+
+    /** 引用の1行目が [!TYPE] なら囲みにする */
+    protected function blockQuoteComplete($Block)
+    {
+        $lines = $Block['element']['text'] ?? [];
+        if (!is_array($lines) || $lines === [] || !preg_match(self::CALLOUT_RE, (string)$lines[0], $m)) {
+            return $Block;
+        }
+        $type = strtoupper($m[1]);
+        if (!isset(self::CALLOUTS[$type])) {
+            return $Block;
+        }
+        [$label, $icon] = self::CALLOUTS[$type];
+        $title = trim($m[2]) !== '' ? trim($m[2]) : $label;
+        $body = array_slice($lines, 1);
+        while ($body !== [] && trim((string)$body[0]) === '') {
+            array_shift($body);
+        }
+        $children = [[
+            'name' => 'p',
+            'attributes' => ['class' => 'callout-title'],
+            'handler' => 'elements',
+            'text' => [
+                ['name' => 'span', 'attributes' => ['class' => 'callout-icon'], 'rawHtml' => Icons::svg($icon), 'allowRawHtmlInSafeMode' => true],
+                ['name' => 'span', 'handler' => 'line', 'text' => $title],
+            ],
+        ]];
+        if ($body !== []) {
+            $children[] = ['name' => 'div', 'attributes' => ['class' => 'callout-body'], 'handler' => 'lines', 'text' => $body];
+        }
+        $Block['element'] = [
+            'name' => 'div',
+            'attributes' => ['class' => 'callout callout-' . strtolower($type)],
+            'handler' => 'elements',
+            'text' => $children,
+        ];
+        return $Block;
+    }
+
+    /**
+     * 本文中の [!TYPE] のうち、CALLOUTS にない種類（validate 用）
+     * @return list<string>
+     */
+    public static function unknownCallouts(string $markdown): array
+    {
+        preg_match_all('/^\s{0,3}>[ ]?\[!([A-Za-z]+)\]/mu', $markdown, $m);
+        return array_values(array_unique(array_filter($m[1], static fn($t) => !isset(self::CALLOUTS[strtoupper($t)]))));
     }
 
     protected function inlineLink($Excerpt)
